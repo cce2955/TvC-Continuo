@@ -272,6 +272,9 @@ _interaction_ribbon = {
 _combo_ledgers: dict[str, dict] = {"P1": {}, "P2": {}}
 _punish_overlay: dict = {}
 _timing_engine_payload: dict = {}
+_first_to_payload: dict = {}
+_first_to_banner_key: tuple | None = None
+_first_to_banner_surface: pygame.Surface | None = None
 _last_timing_sequence: int = 0
 _COUNTDOWN_FONT_CACHE: dict[tuple[int, bool], pygame.font.Font] = {}
 _PUNISH_BADGE_ANIM = {
@@ -1717,6 +1720,43 @@ def _countdown_font(size: int, bold: bool = True) -> pygame.font.Font:
     return font
 
 
+def _draw_first_to_banner(screen: pygame.Surface, scale: float) -> None:
+    """Show the locally tracked set winner over the game until the target resets."""
+    global _first_to_banner_key, _first_to_banner_surface
+    data = _first_to_payload if isinstance(_first_to_payload, dict) else {}
+    winner = str(data.get("winner") or "").upper()
+    if winner not in {"P1", "P2"}:
+        return
+    try:
+        target = max(1, int(data.get("target") or 1))
+    except Exception:
+        target = 1
+    counts = data.get("counts") if isinstance(data.get("counts"), dict) else {}
+    p1 = max(0, int(counts.get("P1", 0) or 0))
+    p2 = max(0, int(counts.get("P2", 0) or 0))
+    key = (winner, target, p1, p2, round(float(scale), 3))
+    if key != _first_to_banner_key or _first_to_banner_surface is None:
+        title = make_font(max(18, int(28 * scale)), bold=True).render(f"{winner} WON", True, (255, 255, 255))
+        subtitle = make_font(max(10, int(14 * scale)), bold=False).render(
+            f"FIRST TO {target}  ·  P1 {p1}  —  P2 {p2}", True, (201, 216, 239)
+        )
+        pad_x = max(16, int(24 * scale))
+        pad_y = max(10, int(14 * scale))
+        width = max(title.get_width(), subtitle.get_width()) + pad_x * 2
+        height = title.get_height() + subtitle.get_height() + pad_y * 2 + max(4, int(6 * scale))
+        banner = pygame.Surface((width, height), pygame.SRCALPHA)
+        radius = max(8, int(12 * scale))
+        pygame.draw.rect(banner, (9, 15, 27, 232), banner.get_rect(), border_radius=radius)
+        accent = (255, 112, 104, 245) if winner == "P1" else (102, 169, 255, 245)
+        pygame.draw.rect(banner, accent, banner.get_rect(), width=max(2, int(2 * scale)), border_radius=radius)
+        banner.blit(title, ((width - title.get_width()) // 2, pad_y))
+        banner.blit(subtitle, ((width - subtitle.get_width()) // 2, pad_y + title.get_height() + max(4, int(6 * scale))))
+        _first_to_banner_key = key
+        _first_to_banner_surface = banner
+    banner = _first_to_banner_surface
+    screen.blit(banner, ((screen.get_width() - banner.get_width()) // 2, max(12, int(screen.get_height() * 0.14))))
+
+
 def _punish_badge_anchor(
     screen: pygame.Surface,
     scale: float,
@@ -2345,6 +2385,26 @@ def _draw_slot_row(screen, font, font_sm, slot_label, snap,
     screen.blit(lbl, (cx, sm_top))
     hp_bar_x = cx
     _draw_hp_bar(screen, hp_bar_x, mid_y - bar_h // 2, bar_w, bar_h, hp_cur, hp_max, is_dead)
+    # Show the per-session win total with the match HUD, directly above the
+    # team's HP bar. This is a display observation only; native match flow is
+    # unchanged.
+    if slot_label.endswith("C1"):
+        team = "P1" if str(slot_label).upper().startswith("P1") else "P2"
+        score_data = _first_to_payload if isinstance(_first_to_payload, dict) else {}
+        is_first_to = score_data.get("target") is not None
+        score_values = score_data.get("counts") if is_first_to else score_data.get("held_counters")
+        if not isinstance(score_values, dict):
+            score_values = {}
+        try:
+            wins = max(0, int(score_values.get(team, 0) or 0))
+        except (TypeError, ValueError):
+            wins = 0
+        if is_first_to or wins > 0:
+            set_winner = str(score_data.get("winner") or "").upper()
+            label = f"{team} WINS SET" if is_first_to and set_winner == team else f"{team} WINS {wins}"
+            win_label = font_sm.render(label, True, (255, 220, 144))
+            win_y = max(anchor_y, mid_y - bar_h // 2 - win_label.get_height() - int(2 * scale))
+            screen.blit(win_label, (hp_bar_x, win_y))
     cx += bar_w + int(4 * scale)
     screen.blit(hp_num_s, (cx, sm_bot))
     cx += hp_num_s.get_width() + sep
@@ -9268,6 +9328,20 @@ def _draw_compact_guard_chip(screen, font_sm, point_anim: dict, right: int, y: i
 
 def _draw_compact_team_panel(screen, font, font_sm, team: str, slots: dict, scale: float, overlay_alpha: float, dt: float, control=None) -> None:
     first_label, second_label = f"{team}-C1", f"{team}-C2"
+    score_data = _first_to_payload if isinstance(_first_to_payload, dict) else {}
+    is_first_to = score_data.get("target") is not None
+    score_values = score_data.get("counts") if is_first_to else score_data.get("held_counters")
+    score_values = score_values if isinstance(score_values, dict) else {}
+    try:
+        team_wins = max(0, int(score_values.get(team, 0) or 0))
+    except (TypeError, ValueError):
+        team_wins = 0
+    set_winner = str(score_data.get("winner") or "").upper()
+    score_label = (
+        f"{team} WINS SET" if is_first_to and set_winner == team else
+        f"{team} WINS {team_wins}" if is_first_to or team_wins > 0 else ""
+    )
+    score_row_h = font_sm.get_height() + max(2, int(3 * scale)) if score_label else 0
     point_label = _get_active_slot(team) or first_label
     partner_label = second_label if point_label == first_label else first_label
     point = slots.get(point_label) or slots.get(first_label) or slots.get(second_label)
@@ -9442,7 +9516,7 @@ def _draw_compact_team_panel(screen, font, font_sm, team: str, slots: dict, scal
     # Spend spare screen width on MOVE/history before compressing diagnostics.
     responsive_cap = min(max(base_width, int(620 * scale)), max(base_width, int(screen.get_width() * 0.36)))
     width = max(base_width, responsive_cap)
-    collapsed_height = max(154, int(166 * scale)) + meter_rail_layout_extra + frame_data_layout_extra + research_layout_extra + scaling_layout_extra
+    collapsed_height = max(154, int(166 * scale)) + meter_rail_layout_extra + frame_data_layout_extra + research_layout_extra + scaling_layout_extra + score_row_h
     hold_extra_height = max(18, int(20 * scale))
     height = collapsed_height + int(hold_extra_height * hold_expand)
     # Keep both compact team panels flush with the game viewport corners.
@@ -9568,7 +9642,11 @@ def _draw_compact_team_panel(screen, font, font_sm, team: str, slots: dict, scal
     # Two complete character rows sit together at the top of the panel:
     # badge + name + health + state.  LOG/MOVES begin only after both rows,
     # so a C2 marker never becomes visually detached from its character.
-    primary_y = y + max(5, int(6 * scale))
+    if score_label:
+        score_surface = font_sm.render(score_label, True, (255, 220, 144))
+        score_surface.set_alpha(int(255 * panel_alpha))
+        screen.blit(score_surface, (left, y + max(3, int(4 * scale))))
+    primary_y = y + max(5, int(6 * scale)) + score_row_h
     hp_y = primary_y + max(15, int(17 * scale)) + max(2, int(3 * scale))
     secondary_y = hp_y + max(7, int(8 * scale)) + max(4, int(5 * scale))
     partner_hp_y = secondary_y + font_sm.get_height() + max(1, int(1 * scale))
@@ -10072,7 +10150,7 @@ class HudRenderer:
         self.font_sm = make_font(int(BASE_FONT_SIZE * self.scale * 0.78), bold=False)
 
     def update(self, dt: float, control=None) -> None:
-        global _frame, _punish_overlay, _timing_engine_payload
+        global _frame, _punish_overlay, _timing_engine_payload, _first_to_payload
         _frame += 1
         self._last_dt = max(1.0 / 240.0, min(0.10, float(dt or (1.0 / 60.0))))
 
@@ -10080,8 +10158,10 @@ class HudRenderer:
         _merge_realtime_inputs(new_slots, read_realtime_input_data())
         punish_data = new_slots.get("_punish_trainer") if isinstance(new_slots, dict) else None
         timing_data = new_slots.get("_timing_engine") if isinstance(new_slots, dict) else None
+        first_to_data = new_slots.get("_first_to") if isinstance(new_slots, dict) else None
         _punish_overlay = dict(punish_data) if isinstance(punish_data, dict) else {}
         _timing_engine_payload = dict(timing_data) if isinstance(timing_data, dict) else {}
+        _first_to_payload = dict(first_to_data) if isinstance(first_to_data, dict) else {}
 
         for slot_label in SLOT_LAYOUT.keys():
             _get_slot_anim(slot_label)["present"] = slot_label in new_slots
@@ -10120,13 +10200,14 @@ class HudRenderer:
         draw_overlay(screen, self.font, self.font_sm, _display_slots, self.scale, self._last_dt, control)
         if hud_visible:
             _draw_punish_countdown(screen, self.scale)
+            _draw_first_to_banner(screen, self.scale)
 
 # ---------------------------------------------------------------------------
 # Main
 # ---------------------------------------------------------------------------
 
 def main() -> None:
-    global _frame, _punish_overlay
+    global _frame, _punish_overlay, _first_to_payload
 
     dolphin_hwnd = find_dolphin_hwnd()
     if not dolphin_hwnd:
@@ -10169,7 +10250,9 @@ def main() -> None:
         new_slots = read_slot_data()
         _merge_realtime_inputs(new_slots, read_realtime_input_data())
         punish_data = new_slots.get("_punish_trainer") if isinstance(new_slots, dict) else None
+        first_to_data = new_slots.get("_first_to") if isinstance(new_slots, dict) else None
         _punish_overlay = dict(punish_data) if isinstance(punish_data, dict) else {}
+        _first_to_payload = dict(first_to_data) if isinstance(first_to_data, dict) else {}
 
         for slot_label in SLOT_LAYOUT.keys():
             _get_slot_anim(slot_label)["present"] = slot_label in new_slots
@@ -10184,6 +10267,7 @@ def main() -> None:
 
         draw_overlay(screen, font, font_sm, _display_slots, scale, dt)
         _draw_punish_countdown(screen, scale)
+        _draw_first_to_banner(screen, scale)
         pygame.display.flip()
 
     pygame.quit()

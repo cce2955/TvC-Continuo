@@ -130,3 +130,39 @@ address,proposed_name,subsystem,confidence,evidence_summary
 0x800f056c,DispatchFighterSequenceCommandsCandidate,cpu/sequence,high static,Extracts inner command byte and dispatches through table 0x8036db30
 0x80064964,MergeCpuResponseCandidate,cpu/decision,high static,Merges or appends bounded six-byte response records in control object
 0x800e0380,ResolveSequenceOperandAddress,sequence/operands,high static,Direct selector 2 resolves current sequence context +8; indirect selector forms differ
+0x80135484,GetNativeTextManagerBase,native-text,high static,Returns manager base 0x8046222c; manager contains 64 text slots at +0x640
+0x8012f868,GetNativeTextSlot,native-text,high static,Returns manager slot pointer from manager + index*4 + 0x40
+0x80135924,CreateNativeTextObject,native-text,high static,Allocates a slot; initializes per-glyph records; copies a 0x428-byte caller text descriptor; resolves font
+0x80135828,CreateNativeBuiltinMessage,native-text,high static,Selects one of seven built-in descriptors then calls CreateNativeTextObject
+0x8013aa4c,FindOrAllocateNativeTextSlot,native-text,high static,Finds a free index among 64 slots and allocates a 0x448-byte object
+0x80137864,InitializeNativeTextObject,native-text,high static,Initializes 0x448-byte text object and assigns native color table at +0x444
+0x801379f0,CopyNativeTextDescriptor,native-text,high static,Copies 0x428 bytes into text object +0x0c
+0x80136068,SetNativeTextGeometry,native-text,high static,Sets object +0x4c through +0x58 from four floats
+0x80135f74,SetNativeTextPosition,native-text,high static,Sets object +0x5c/+0x60 from two floats
+0x800e7060,DispatchNativeTextSequenceOpcodeCandidate,native-text/sequence,medium static,Large routine dispatches encoded command bytes through a 0xfc-entry table; 0x5d/0x5e/0x5f lead to text creation content and geometry handlers
+0x800e8c24,CreateNativeTextFromSequenceOpcode,native-text/sequence,high static,Opcode 0x5d resolves count font selector and style then calls 0x80135828; slot result stored at interpreter context +0x54 and +0x4c
+0x800e8c58,SetNativeTextResourceFromSequenceOpcode,native-text/sequence,high static,Opcode 0x5e resolves a text resource pointer and calls 0x80135af4 for the selected native text slot
+0x800e8cb8,SetNativeTextFloatPairFromSequenceOpcode,native-text/sequence,high static,Opcode 0x5f passes two resolved floats to 0x80135ca0 which writes text object +0x5c and +0x60
+0x80135af4,SetNativeTextContentFromResource,native-text,high static,Resolves manager slot clears +0x42c and +0x430 then formats the supplied native text resource
+0x80137bec,FormatNativeTextResource,native-text,high static,Checks object +0x434 resets +0x438 then parses encoded text resource into native glyph records
+0x8013818c,DecodeNativeTextGlyphRecords,native-text,high static,Parses encoded 16-bit or 32-bit glyph/control values and routes glyph indices through the loaded font table
+0x80135ca0,SetNativeTextFloatPair,native-text,high static,Stores two resolved float values at text object +0x5c and +0x60; intended units remain unknown
+0x80135B78,ResetNativeTextGlyphState,native-text,high static,Resolves a text slot and clears per-glyph record state at +0x434 using count and 0x74 stride then resets +0x438
+0x80135A00,ReleaseNativeTextSlot,native-text,high static,Releases the text manager slot and frees associated per-slot allocation; used by sequence opcode 0x63
+0x8015945C,DispatchNativeRenderList,native-text,high static,Traverses linked render nodes and dispatches type 25 through 0x80387858 entry +0x64 to object +0x18 renderer path at 0x8013BBFC; runtime list ownership is unverified
+0x80135484,GetNativeTextManagerSingleton,native-text,high static,Returns fixed manager base 0x8046222C for native text slot APIs
+0x8013AA4C,FindOrAllocateNativeTextSlot,native-text,high static,Searches 64 manager slots and allocates one 0x448-byte text object when empty; see lifecycle excerpt
+0x80135828,CreateNativeTextFromStyleDescriptor,native-text,high static,Selects one of seven static descriptors and creates a text manager slot; no arbitrary string argument
+0x801379F0,CopyNativeTextStyleDescriptor,native-text,high static,Copies a 0x428-byte descriptor into native text object +0x0C
+0x80137A2C,SetNativeTextResourcePointer,native-text,medium static,Stores supplied resource/object pointer at native text object +0x28; provenance and format unresolved
+0x801359F4,GetNativeTextSlotPointer,native-text,high static,Returns a pointer from the manager slot pointer array; used by the create path
+0x8013704C,GetNativeTextResourceData,native-text,high static,Returns resource base +0x28; parser uses header-relative offset to locate encoded text data
+0x80136470,InitializeDefaultNativeTextFont,native-text,high static,Loads font/0002.brtex and configures font slot 0 from static descriptors at 0x8037CB50 and 0x8037CB80
+0x80136D48,ConfigureNativeTextGlyphTable,native-text,high static,Builds mode-specific glyph mapping table using configured count at font object +0x10 and per-entry descriptors
+0x8012EA0C,RenderNativeTextGlyphQuads,native-text,medium static,Glyph/layout renderer candidate resolves font slots and submits transformed glyph quads; indirect invocation not identified
+0x80136740,RegisterNativeTextSlotRenderState,native-text,high static,Called after successful 0x80135828 creation; assigns manager +0x958 backing block with 0x35C stride to slot metadata +0x754/+0x758
+0x801360F0,UpdateNativeTextManagerSlots,native-text,high static,Recurring callback path iterates 64 text slots at manager +0x640 and clears manager render buffer +0x958; visible glyph submission relationship remains unverified
+0x8013684C,NativeTextSchedulerCallback,native-text,high static,Scheduler callback reaches slot updater when state is 1 and flag 0x40 is present; callback registration is not a message request interface
+0x8013692C,CreateNativeTextSchedulerService,native-text,high static,Creates service context with native text manager singleton and registers callback 0x8013684C through 0x80140D70
+0x80190EA0,SubmitDebugResourceEventCandidate,debug-display,low static,Packs two 16-bit values and forwards an ID to manager 0x80428AC8; no raw string or native-text linkage established
+0x8011D3DC,DispatchResourceDisplayRecordsCandidate,debug-display,low static,Searches manager records at +0x60 with 0x48 stride and dispatches typed resource events; not a confirmed text API

@@ -1,0 +1,116 @@
+FLAT OFFSET 0x11f964 FUNCTION 0011f964 FUN_0011f964
+ENTRY REFERENCES: 0011ff6c, 001209e0, 00120a94, 00120e50, 001202d0, 0012031c, 00118f0c, 00120bc4, 00120bfc, 0011fa1c, 0011fb74, 0011fc50, 0011fd9c, 0011fe20, 00120c3c, 0011fefc, 0011fff0, 0012006c, 001200c0, 00120148, 001201a4, 00120218, 00120274, 0012037c, 001203e0, 00120478, 001204fc, 00120588
+
+undefined4 FUN_0011f964(void)
+
+{
+  return 0x8046222c;
+}
+
+
+
+FLAT OFFSET 0x11fdb0 FUNCTION 0011fd08 FUN_0011fd08
+ENTRY REFERENCES: 
+
+int FUN_0011fd08(undefined4 param_1,undefined4 param_2,int param_3)
+
+{
+  int iVar1;
+  int iVar2;
+  undefined4 uVar3;
+  
+  if (param_3 == 1) {
+    uVar3 = 0x80384938;
+  }
+  else if (param_3 == 2) {
+    uVar3 = 0x80384d60;
+  }
+  else if (param_3 == 3) {
+    uVar3 = 0x80385188;
+  }
+  else if (param_3 == 4) {
+    uVar3 = 0x803855b0;
+  }
+  else if (param_3 == 5) {
+    uVar3 = 0x803859d8;
+  }
+  else if (param_3 == 6) {
+    uVar3 = 0x80385e00;
+  }
+  else {
+    uVar3 = 0x80384510;
+  }
+  iVar1 = FUN_0011f964();
+  iVar2 = FUN_0011fe04(param_1,param_2,uVar3);
+  if (iVar2 < 0) {
+    FUN_00120b98(iVar1 + iVar2 * 8 + 0x754);
+  }
+  else {
+    FUN_00120c20(iVar2,0,8);
+  }
+  return iVar2;
+}
+
+
+
+FLAT OFFSET 0x11fe04 FUNCTION 0011fe04 FUN_0011fe04
+ENTRY REFERENCES: 0011fdb0
+
+int FUN_0011fe04(undefined4 param_1,undefined4 param_2,undefined4 param_3)
+
+{
+  int iVar1;
+  int iVar2;
+  int iVar3;
+  int iVar4;
+  int iVar5;
+  
+  iVar1 = FUN_0011f964();
+  iVar5 = iVar1 + 0x600;
+  iVar2 = FUN_00124f2c(iVar5);
+  if ((iVar2 != -1) && (iVar3 = FUN_00119d48(iVar5,iVar2), iVar3 != 0)) {
+    FUN_00121df8(iVar3,iVar2,param_1);
+    FUN_00121ed0(iVar3,param_3);
+    iVar4 = FUN_0011fed4(iVar5,param_2);
+    func_0xfffee830(iVar1 + iVar2 * 0x18,0,0x18);
+    if (iVar4 == 0) {
+      FUN_00125018(iVar5,iVar2);
+      iVar2 = -1;
+    }
+    else {
+      FUN_00121f0c(iVar3,iVar4);
+    }
+  }
+  return iVar2;
+}
+
+
+
+FLAT OFFSET 0x124f2c FUNCTION 00124f2c FUN_00124f2c
+ENTRY REFERENCES: 0011fe30
+
+int FUN_00124f2c(int param_1)
+
+{
+  int iVar1;
+  int iVar2;
+  int iVar3;
+  
+  iVar2 = 0;
+  iVar3 = 0x40;
+  iVar1 = param_1;
+  do {
+    if (*(int *)(iVar1 + 0x40) == 0) {
+      iVar1 = FUN_00124f98(param_1,iVar2);
+      if (iVar1 == 0) {
+        return -1;
+      }
+      return iVar2;
+    }
+    iVar1 = iVar1 + 4;
+    iVar2 = iVar2 + 1;
+    iVar3 = iVar3 + -1;
+  } while (iVar3 != 0);
+  return -1;
+}
+

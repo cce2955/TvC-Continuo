@@ -198,6 +198,8 @@ def _show_window(root):
     _button(row, "Import settings", import_click).pack(side="left")
     from tvcgui.features.overlay.customize_window import open_window as open_overlay_customizer
     _button(win, "Customize overlay", open_overlay_customizer).pack(anchor="w", padx=18, pady=(10, 0))
+    from tvcgui.features.native_tournament.window import open_window as open_native_tournament
+    _button(win, "Native tournament / lobby", open_native_tournament).pack(anchor="w", padx=18, pady=(6, 0))
     from tvcgui.ui.help_window import open_help_window
     _button(win, "Help", open_help_window).pack(anchor="w", padx=18, pady=(6, 0))
     tk.Frame(win, height=1, bg="#2b3b4d").pack(fill="x", padx=18, pady=15)

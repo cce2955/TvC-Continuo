@@ -1,0 +1,83 @@
+WII RUNTIME 0x8013aa7c -> DOL FILE OFFSET 0x00124f5c
+QUERY 0x124f5c FUNCTION 00124f2c FUN_00124f2c
+ENTRY REFERENCES: 0011fe30
+
+int FUN_00124f2c(int param_1)
+
+{
+  int iVar1;
+  int iVar2;
+  int iVar3;
+  
+  iVar2 = 0;
+  iVar3 = 0x40;
+  iVar1 = param_1;
+  do {
+    if (*(int *)(iVar1 + 0x40) == 0) {
+      iVar1 = FUN_00124f98(param_1,iVar2);
+      if (iVar1 == 0) {
+        return -1;
+      }
+      return iVar2;
+    }
+    iVar1 = iVar1 + 4;
+    iVar2 = iVar2 + 1;
+    iVar3 = iVar3 + -1;
+  } while (iVar3 != 0);
+  return -1;
+}
+
+
+
+WII RUNTIME 0x80137a48 -> DOL FILE OFFSET 0x00121f28
+QUERY 0x121f28 FUNCTION 00121f28 FUN_00121f28
+ENTRY REFERENCES: 00121e3c, 00121d74, 00121dc8
+
+void FUN_00121f28(int param_1)
+
+{
+  func_0xfffee830(param_1 + 0xc,0,0x428);
+  FUN_00121f68(param_1);
+  return;
+}
+
+
+
+WII RUNTIME 0x80137a88 -> DOL FILE OFFSET 0x00121f68
+QUERY 0x121f68 FUNCTION 00121f68 FUN_00121f68
+ENTRY REFERENCES: 0011ff90, 00121ea0, 00121f50, 00120084
+
+void FUN_00121f68(int param_1)
+
+{
+  int iVar1;
+  int iVar2;
+  
+  if ((*(int *)(param_1 + 0x434) != 0) && (0 < *(int *)(param_1 + 4))) {
+    iVar2 = 0;
+    for (iVar1 = 0; iVar1 < *(int *)(param_1 + 4); iVar1 = iVar1 + 1) {
+      FUN_00120fe8(*(int *)(param_1 + 0x434) + iVar2);
+      iVar2 = iVar2 + 0x74;
+    }
+  }
+  *(undefined4 *)(param_1 + 0x438) = 0;
+  return;
+}
+
+
+
+WII RUNTIME 0x80137b0c -> DOL FILE OFFSET 0x00121fec
+QUERY 0x121fec FUNCTION 00121fec FUN_00121fec
+ENTRY REFERENCES: 0012504c, 00121e34, 00121dc0
+
+void FUN_00121fec(int param_1)
+
+{
+  if (*(int *)(param_1 + 0x434) != 0) {
+    FUN_001931c8(*(int *)(param_1 + 0x434),0x80136ac8);
+    *(undefined4 *)(param_1 + 0x434) = 0;
+  }
+  *(undefined4 *)(param_1 + 4) = 0;
+  return;
+}
+

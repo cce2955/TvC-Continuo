@@ -1,0 +1,60 @@
+FLAT OFFSET 0x18c4b0 FUNCTION 0018c418 FUN_0018c418
+ENTRY REFERENCES: 0005e620, 0005e668, 0005e698, 0005e6e0, 0005e710
+
+/* WARNING: Globals starting with '_' overlap smaller symbols at the same address */
+
+void FUN_0018c418(undefined8 param_1,undefined8 param_2,undefined8 param_3,undefined8 param_4,
+                 undefined8 param_5,undefined8 param_6,undefined8 param_7,undefined8 param_8,
+                 undefined4 param_9,undefined4 param_10,undefined4 param_11,undefined4 param_12,
+                 undefined4 param_13,undefined4 param_14,undefined4 param_15,undefined4 param_16)
+
+{
+  byte in_cr1;
+  undefined4 local_178;
+  undefined4 local_174;
+  undefined4 local_170;
+  undefined4 local_16c;
+  undefined4 local_168;
+  undefined4 local_164;
+  undefined4 local_160;
+  undefined4 local_15c;
+  undefined8 local_158;
+  undefined8 local_150;
+  undefined8 local_148;
+  undefined8 local_140;
+  undefined8 local_138;
+  undefined8 local_130;
+  undefined8 local_128;
+  undefined8 local_120;
+  undefined4 local_118;
+  undefined1 *local_114;
+  undefined4 *local_110;
+  undefined1 auStack_108 [260];
+  
+  if ((bool)(in_cr1 >> 1 & 1)) {
+    local_158 = param_1;
+    local_150 = param_2;
+    local_148 = param_3;
+    local_140 = param_4;
+    local_138 = param_5;
+    local_130 = param_6;
+    local_128 = param_7;
+    local_120 = param_8;
+  }
+  local_178 = param_9;
+  local_174 = param_10;
+  local_170 = param_11;
+  local_16c = param_12;
+  local_168 = param_13;
+  local_164 = param_14;
+  local_160 = param_15;
+  local_15c = param_16;
+  FUN_0018c320();
+  local_114 = &stack0x00000008;
+  local_110 = &local_178;
+  local_118 = 0x3000000;
+  FUN_0019a780(auStack_108,param_11,&local_118);
+  FUN_0018c5c0((double)_DAT_8048c38c,(double)_DAT_8048c390,auStack_108);
+  return;
+}
+

@@ -4,7 +4,7 @@
 # Dynamic HB: if mv has "hb_off", use that; else fall back to 0x21C.
 # Active frames: always force end >= start.
 
-from tvcgui.platform.dolphin import wd8, wdf32, rbytes
+from tvcgui.platform.dolphin import wd8, wdf32, rbytes, wbytes
 
 # standard offsets the module already know
 # meter_addr is now stored as the direct editable value byte by scan_normals_all.collect_blocks.
@@ -99,7 +99,9 @@ def write_damage(mv: dict, new_damage: int) -> bool:
         if addr is None:
             return False
         val = int(new_damage) & 0xFFFFFF
-        ok = wd8(addr, (val >> 16) & 0xFF) and wd8(addr + 1, (val >> 8) & 0xFF) and wd8(addr + 2, val & 0xFF)
+        # The encoded damage value is one contiguous 24-bit field. Use a
+        # single Dolphin transport write instead of three separate IPC calls.
+        ok = wbytes(addr, bytes(((val >> 16) & 0xFF, (val >> 8) & 0xFF, val & 0xFF)))
         if ok:
             print(f"[move_writer] wrote damage {new_damage} @ {addr:08X}")
         return ok

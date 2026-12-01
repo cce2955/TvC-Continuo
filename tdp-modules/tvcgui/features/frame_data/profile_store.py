@@ -254,6 +254,19 @@ def load_frame_data_profile(
     if writable_legacy_file is None:
         writable_legacy_file = default_writable_legacy_file()
 
+    # Newer installs keep one JSON shard per fighter. Check those small,
+    # directly-addressable files before touching the legacy roster document:
+    # parsing a 100+ MB all-character JSON just to open one fighter can take
+    # minutes and needlessly stalls callers. Shards are the authoritative
+    # format once present; legacy migration is only needed for a cache that
+    # has no valid shard at either location.
+    if writable_directory:
+        writable_shard = _read_shard(
+            profile_file_path(writable_directory, safe_key), expected_version
+        )
+        if isinstance(writable_shard, dict):
+            return copy.deepcopy(writable_shard) if copy_result else writable_shard
+
     if writable_legacy_file:
         migrate_writable_legacy_if_needed(
             writable_legacy_file=writable_legacy_file,
@@ -261,15 +274,26 @@ def load_frame_data_profile(
             expected_version=expected_version,
         )
 
+    if bundled_directory:
+        bundled_shard = _read_shard(
+            profile_file_path(bundled_directory, safe_key), expected_version
+        )
+        if isinstance(bundled_shard, dict):
+            return copy.deepcopy(bundled_shard) if copy_result else bundled_shard
+
     selected: Optional[Dict[str, Any]] = None
     with _IO_LOCK:
-        for kind, path in _candidate_paths(
+        candidates = _candidate_paths(
             safe_key,
             bundled_directory=bundled_directory,
             writable_directory=writable_directory,
             bundled_legacy_file=bundled_legacy_file,
             writable_legacy_file=writable_legacy_file,
-        ):
+        )
+        # The fast path above covered both shard locations. For a legacy-only
+        # cache, preserve the established precedence by checking candidates in
+        # reverse order and stopping at the first valid profile.
+        for kind, path in reversed(candidates):
             if kind == "shard":
                 candidate = _read_shard(path, expected_version)
             else:
@@ -281,6 +305,7 @@ def load_frame_data_profile(
                         candidate = profile
             if isinstance(candidate, dict):
                 selected = candidate
+                break
     if not isinstance(selected, dict):
         return None
     # Most callers historically received an isolated deep copy. Keep that

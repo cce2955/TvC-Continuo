@@ -1,5 +1,5 @@
 import os, csv
-from tvcgui.platform.dolphin import rd32
+from tvcgui.platform.dolphin import rd32, rbytes
 from tvcgui.core.constants import ATT_ID_OFF_PRIMARY, ATT_ID_OFF_SECOND
 from tvcgui.features.combat.move_filters import is_purged_move_label
 
@@ -169,7 +169,7 @@ def move_label_for(aid, cid, move_map, global_map):
     return f"FLAG_{aid}"
 
 
-def read_attack_ids(base):
+def read_attack_ids(base, block=None):
     """
     Pull raw state/move IDs from memory.
     Returns (attA, attB)
@@ -177,8 +177,25 @@ def read_attack_ids(base):
     if not base:
         return (None, None)
 
-    a = rd32(base + ATT_ID_OFF_PRIMARY)
-    b = rd32(base + ATT_ID_OFF_SECOND)
+    # When a caller already has a nearby block, reuse it. Otherwise fetch both
+    # adjacent words in one memory-manager call, with the legacy scalar reads
+    # retained as a failure fallback.
+    start = int(ATT_ID_OFF_PRIMARY)
+    end = int(ATT_ID_OFF_SECOND) + 4
+    blob = None
+    if block is not None and len(block) >= end:
+        blob = block[start:end]
+    else:
+        try:
+            blob = rbytes(base + start, end - start)
+        except Exception:
+            blob = None
+    if blob is not None and len(blob) == end - start:
+        a = int.from_bytes(blob[:4], "big")
+        b = int.from_bytes(blob[4:8], "big")
+    else:
+        a = rd32(base + ATT_ID_OFF_PRIMARY)
+        b = rd32(base + ATT_ID_OFF_SECOND)
 
     try:
         a = int(a) if a is not None else None

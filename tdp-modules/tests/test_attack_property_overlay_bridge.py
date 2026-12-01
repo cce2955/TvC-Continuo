@@ -206,6 +206,29 @@ def test_native_script_overrides_conflicting_runtime_annotation(monkeypatch):
     assert row["attack_property_phases"][0]["hit_reaction"] == 0x800002
 
 
+def test_write_data_publishes_compact_first_to_winner_payload():
+    fake = _FakeOverlayManager()
+    HudOverlayManager.write_data(
+        fake,
+        {},
+        [],
+        _FakeMissionManager(),
+        first_to_payload={
+            "first_to_target": 3,
+            "first_to_winner": "P1",
+            "first_to_result": "P1 WON — first to 3.",
+            "first_to_counts": {"P1": 3, "P2": 1},
+            "holds": {"P1": {"enabled": True}},
+        },
+    )
+    assert fake.payload["_first_to"] == {
+        "target": 3,
+        "winner": "P1",
+        "result": "P1 WON — first to 3.",
+        "counts": {"P1": 3, "P2": 1},
+    }
+
+
 def test_projectile_only_profiler_result_is_not_replaced_by_stale_native_script(monkeypatch):
     monkeypatch.setattr(
         "tvcgui.features.overlay.manager.resolve_live_attack_definition",

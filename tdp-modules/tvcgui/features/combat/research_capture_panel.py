@@ -1,9 +1,10 @@
 ﻿"""Read-only capture controls embedded in the existing Research tab."""
+import json
 import queue
 import threading
 import tkinter as tk
 from pathlib import Path
-from tkinter import filedialog, ttk
+from tkinter import filedialog, simpledialog, ttk
 
 from tvcgui.features.combat.research_capture import CaptureService, SLOT_ADDRESSES, unavailable_fields
 
@@ -86,6 +87,8 @@ class ResearchCapturePanel:
             tk.Button(bar, text=label, command=action, relief='flat', padx=7).pack(side='left', padx=3)
         options = tk.Frame(self.frame, bg=_BACKGROUND)
         options.pack(fill='x')
+        tk.Button(options, text='Capture native WIN panes', command=self.export_win_panes,
+                  relief='flat', padx=7).pack(side='right')
         self.advanced = tk.BooleanVar(value=False)
         tk.Checkbutton(options, text='Advanced assist + experimental fields', variable=self.advanced,
                        command=lambda: self.service.set_advanced(self.advanced.get()), bg=_BACKGROUND, fg=_TEXT,
@@ -105,6 +108,32 @@ class ResearchCapturePanel:
         tk.Label(self.frame, text='Observed timeline (provisional associations; polling can miss events)', bg=_BACKGROUND, fg=_ACCENT, anchor='w').pack(fill='x')
         self.timeline = tk.Listbox(self.frame, height=5, bg=_CONTROL_BACKGROUND, fg=_TEXT, exportselection=False)
         self.timeline.pack(fill='x')
+        preview = tk.Frame(parent, bg=_BACKGROUND)
+        preview.pack(fill='x', padx=8, pady=4)
+        self.preview_status = tk.StringVar(value='')
+        self.preview_results = queue.Queue()
+        self.preview_button = tk.Button(preview, text='Preview native set winner (temporary texture write)',
+                                        command=self.preview_win, relief='flat', padx=7)
+        self.preview_button.pack(side='left')
+        self.suffix_button = tk.Button(preview, text='Test S with NEW HERO',
+                                       command=self.preview_suffix, relief='flat', padx=7)
+        self.suffix_button.pack(side='left', padx=4)
+        self.suffix_transform_buttons = []
+        for label, transform in (('Move S', 'move'), ('Scale S', 'scale')):
+            button = tk.Button(preview, text=label, relief='flat', padx=7,
+                               command=lambda value=transform: self.preview_suffix(value))
+            button.pack(side='left', padx=4)
+            self.suffix_transform_buttons.append(button)
+        leaf_button = tk.Button(preview, text='Test WIN beside NEW HERO', relief='flat', padx=7,
+                                command=lambda: self._run_native_preview('preview_win_leaf_in_new_hero'))
+        leaf_button.pack(side='left', padx=4)
+        self.suffix_transform_buttons.append(leaf_button)
+        text_button = tk.Button(preview, text='Preview custom native text', relief='flat', padx=7,
+                                command=self.preview_custom_text)
+        text_button.pack(side='left', padx=4)
+        self.suffix_transform_buttons.append(text_button)
+        tk.Label(preview, textvariable=self.preview_status, bg=_BACKGROUND, fg=_ACCENT,
+                 wraplength=650, justify='left').pack(side='left', padx=8)
         self.closed = False
         self.frame.after(250, self.refresh)
 
@@ -145,9 +174,82 @@ class ResearchCapturePanel:
         # Disk writes can be slow; keep them off the Tk event loop.
         threading.Thread(target=worker, name='research-evidence-export', daemon=True).start()
 
+    def preview_custom_text(self):
+        message = simpledialog.askstring('Native text', 'Enter up to 24 characters.',
+                                         initialvalue='TVC LAB!', parent=self.frame)
+        if message is None:
+            return
+        offsets = simpledialog.askstring('Native text position',
+                                         'Enter side, X, Y relative to that side’s NEW HERO.',
+                                         initialvalue='P1, 0, 44', parent=self.frame)
+        if offsets is None:
+            return
+        try:
+            side, x_text, y_text = offsets.split(',')
+            x, y = float(x_text), float(y_text)
+        except ValueError:
+            self.preview_status.set('Enter a side and two numeric offsets, such as P1, 0, 44.')
+            return
+        self._run_native_preview('preview_win_leaf_in_new_hero', True, message, x, y, side.strip().upper())
+
+    def preview_suffix(self, transform=None):
+        self._run_native_preview('preview_suffix_in_new_hero', transform)
+
+    def preview_win(self):
+        self._run_native_preview('preview_native_win')
+
+    def _run_native_preview(self, operation, *args):
+        self.preview_button.configure(state='disabled')
+        self.suffix_button.configure(state='disabled')
+        for button in self.suffix_transform_buttons:
+            button.configure(state='disabled')
+        self.preview_status.set('Checking the native HUD…')
+
+        def worker():
+            try:
+                from . import native_win_probe
+
+                result = getattr(native_win_probe, operation)(*args)
+                self.preview_results.put(result or 'Preview write and stock restore verified in memory.')
+            except Exception as exc:
+                self.preview_results.put(str(exc))
+
+        # Let the restore finish even if the app closes during the preview.
+        threading.Thread(target=worker, name='native-win-preview', daemon=False).start()
+
+    def export_win_panes(self):
+        selected = filedialog.asksaveasfilename(
+            parent=self.frame, title='Save native WIN pane snapshot',
+            defaultextension='.json', filetypes=[('JSON', '*.json')])
+        if not selected:
+            return
+        path = Path(selected)
+
+        def worker():
+            try:
+                from .native_win_probe import capture_win_panes
+
+                snapshot = capture_win_panes()
+                path.write_text(json.dumps(snapshot, indent=2) + '\n', encoding='utf-8')
+                self.messages.put('Saved native WIN panes to ' + path.name)
+            except Exception as exc:
+                self.messages.put('WIN pane capture failed: ' + str(exc))
+
+        threading.Thread(target=worker, name='research-win-panes', daemon=True).start()
+
     def refresh(self):
         if self.closed:
             return
+        try:
+            preview_result = self.preview_results.get_nowait()
+        except queue.Empty:
+            pass
+        else:
+            self.preview_status.set(preview_result)
+            self.preview_button.configure(state='normal')
+            self.suffix_button.configure(state='normal')
+            for button in self.suffix_transform_buttons:
+                button.configure(state='normal')
         state = self.service.state()
         try:
             msg = self.messages.get_nowait()

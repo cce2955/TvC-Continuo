@@ -1,0 +1,113 @@
+{
+  "notifications": {
+    "match_point": false,
+    "streak": false,
+    "lobby": false,
+    "broadcast": false,
+    "branding": false,
+    "stage": false
+  },
+  "broadcast_text": "test",
+  "branding_text": "test",
+  "music_popup": true,
+  "target": 1,
+  "preserve": true,
+  "rotation": "winner",
+  "double_ko": 0,
+  "requeue": true,
+  "rainbow": true,
+  "layout": {
+    "p1": [
+      -225.0,
+      85.0,
+      20.0,
+      "FFFFFF",
+      2.0,
+      "center"
+    ],
+    "p2": [
+      250.0,
+      85.0,
+      20.0,
+      "FFFFFF",
+      2.0,
+      "left"
+    ],
+    "winner": [
+      25,
+      10,
+      24,
+      "FFFFFF",
+      2.0,
+      "center"
+    ],
+    "score": [
+      25.0,
+      10.0,
+      24.0,
+      "FFFFFF",
+      2.0,
+      "center"
+    ],
+    "music": [
+      -300.0,
+      -340.0,
+      20.0,
+      "FFFFFF",
+      1.5,
+      "left"
+    ],
+    "match_point": [
+      25,
+      -180,
+      20,
+      "FFFFFF",
+      1.5,
+      "center"
+    ],
+    "streak": [
+      25,
+      -180,
+      20,
+      "FFFFFF",
+      1.5,
+      "center"
+    ],
+    "lobby": [
+      25,
+      -180,
+      20,
+      "FFFFFF",
+      1.5,
+      "center"
+    ],
+    "broadcast": [
+      25.0,
+      -180.0,
+      20.0,
+      "FFFFFF",
+      1.5,
+      "center"
+    ],
+    "branding": [
+      25,
+      -180,
+      20,
+      "FFFFFF",
+      1.5,
+      "center"
+    ],
+    "stage": [
+      25,
+      -180,
+      20,
+      "FFFFFF",
+      1.5,
+      "center"
+    ]
+  },
+  "animation": "slide",
+  "duration": 500,
+  "autofit": true,
+  "layout_version": 2
+}

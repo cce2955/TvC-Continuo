@@ -123,9 +123,10 @@ def _format_state_text(state: dict[str, Any]) -> str:
     else:
         lines.append(f"MEM2 process: waiting ({dolphin.get('mem2_note') or 'no live map'})")
     if len(candidates) > 1:
-        lines.append("Multiple Dolphin instances: DME's MEM1 process cannot be identified here.")
+        lines.append("Multiple Dolphin instances: close all but the intended instance before relying on memory data.")
     for candidate in candidates:
-        lines.append(f"  Dolphin PID {candidate.get('pid')}: {candidate.get('path') or '(path unavailable)'}")
+        anchor = "TvC memory anchor verified" if candidate.get("pid") == dolphin.get("mem2_pid") and dolphin.get("mem2_latched") else "TvC not verified for this PID"
+        lines.append(f"  Dolphin PID {candidate.get('pid')}: {candidate.get('path') or '(path unavailable)'} [{anchor}]")
     lines.append(f"Overlay: {'ON' if state.get('overlay_enabled') else 'OFF'}")
     lines.append(f"KO Control: {state.get('ko_control') or 'OFF'}")
     lines.append("")
@@ -153,6 +154,8 @@ def _format_state_text(state: dict[str, Any]) -> str:
 
     hud = state.get("hud_editor") or {}
     lines.append("HUD HELD WINS")
+    lines.append(f"  first-to target: {hud.get('first_to_target') or 'off'}")
+    lines.append(f"  first-to result: {hud.get('first_to_result') or 'waiting'}")
     lines.append(f"  force 0 WINS text: {_yes(hud.get('force_zero_as_win'))}")
     lines.append(f"  use HUD bank: {_yes(hud.get('use_hud', True))}")
     lines.append(f"  use SVM bank: {_yes(hud.get('use_svm'))}")
@@ -270,6 +273,7 @@ def open_overseer_window(
     safe_restore_cb: Callable[[], Any],
     hard_reset_cb: Callable[[], Any],
     dump_cb: Callable[[], Any] | None = None,
+    focus_dolphin_cb: Callable[[int, float | None], dict] | None = None,
 ) -> None:
     def _show(master: tk.Tk) -> None:
         global _OPEN_WINDOW
@@ -309,6 +313,15 @@ def open_overseer_window(
         controls_shell.pack(side="top", fill="x", padx=12, pady=(0, 8))
         controls = tk.Frame(controls_shell, bg=_PANEL, padx=10, pady=8)
         controls.pack(side="top", fill="x")
+
+        dolphin_shell = tk.Frame(win, bg=_BORDER, padx=1, pady=1)
+        dolphin_shell.pack(side="top", fill="x", padx=12, pady=(0, 8))
+        dolphin_panel = tk.Frame(dolphin_shell, bg=_PANEL, padx=10, pady=7)
+        dolphin_panel.pack(side="top", fill="x")
+        tk.Label(dolphin_panel, text="Dolphin instances", bg=_PANEL, fg=_TEXT,
+                 font=("Segoe UI", 10, "bold")).pack(side="left", padx=(0, 12))
+        dolphin_rows = tk.Frame(dolphin_panel, bg=_PANEL)
+        dolphin_rows.pack(side="left", fill="x", expand=True)
 
         action_row_1 = tk.Frame(controls, bg=_PANEL)
         action_row_1.pack(side="top", fill="x")
@@ -411,6 +424,47 @@ def open_overseer_window(
                 state = state_provider() or {}
                 rendered = _format_state_text(state)
                 dashboard_var.set(rendered)
+                dolphin = state.get("dolphin") or {}
+                for child in dolphin_rows.winfo_children():
+                    child.destroy()
+                candidates = list(dolphin.get("candidates") or [])
+                candidates.sort(key=lambda row: (float(row.get("create_time") or 0.0), int(row.get("pid") or 0)), reverse=True)
+                if not candidates:
+                    tk.Label(dolphin_rows, text="No Dolphin.exe process found.", bg=_PANEL, fg=_MUTED,
+                             anchor="w").pack(side="top", fill="x")
+                else:
+                    for candidate in candidates:
+                        try:
+                            pid = int(candidate.get("pid") or 0)
+                            created = float(candidate.get("create_time") or 0.0)
+                        except Exception:
+                            continue
+                        row = tk.Frame(dolphin_rows, bg=_PANEL)
+                        row.pack(side="top", fill="x", pady=1)
+                        verified = pid == int(dolphin.get("mem2_pid") or 0) and bool(dolphin.get("mem2_latched"))
+                        path = str(candidate.get("path") or "(path unavailable)")
+                        label = f"PID {pid} · {'TvC memory anchor verified' if verified else 'TvC not verified'} · {path}"
+                        tk.Label(row, text=label, bg=_PANEL, fg=_TEXT if verified else _MUTED,
+                                 anchor="w").pack(side="left", fill="x", expand=True)
+                        action = "Focus verified instance" if verified else "Focus to inspect / close"
+
+                        def focus_candidate(target_pid=pid, target_created=created):
+                            if focus_dolphin_cb is None:
+                                status_var.set("Window focus is unavailable on this platform.")
+                                return
+                            try:
+                                result = focus_dolphin_cb(target_pid, target_created)
+                                if result.get("ok"):
+                                    title = str(result.get("title") or "")
+                                    status_var.set(f"Focused Dolphin PID {target_pid}" + (f": {title}" if title else "") + ". Close the unwanted instance manually if needed.")
+                                else:
+                                    status_var.set(f"Could not focus PID {target_pid}: {result.get('reason') or 'unknown error'}")
+                            except Exception as exc:
+                                status_var.set(f"Could not focus PID {target_pid}: {exc!r}")
+
+                        _button(row, action, focus_candidate).pack(side="right", padx=(8, 0))
+                    tk.Label(dolphin_panel, text="Focus only raises the selected window; it does not attach, close, or launch Dolphin. DME does not report its PID, so use one instance for reliable reads.",
+                             bg=_PANEL, fg=_MUTED, anchor="w", justify="left", wraplength=850).pack(side="bottom", fill="x", pady=(5, 0))
                 connection_badge.configure(
                     text="DOLPHIN HOOKED" if state.get("hooked") else "DOLPHIN WAITING",
                     bg="#1d4438" if state.get("hooked") else _PANEL,

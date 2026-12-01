@@ -1,0 +1,50 @@
+WII RUNTIME 0x80227694 -> DOL FILE OFFSET 0x00211b74
+No containing function for 0x211b74
+
+WII RUNTIME 0x80229848 -> DOL FILE OFFSET 0x00213d28
+QUERY 0x213d28 FUNCTION 00213d28 FUN_00213d28
+ENTRY REFERENCES: 00213a44
+
+int FUN_00213d28(int param_1,int param_2)
+
+{
+  if ((param_1 != 0) && (0 < param_2)) {
+    FUN_0011f8cc();
+  }
+  return param_1;
+}
+
+
+
+WII RUNTIME 0x80229894 -> DOL FILE OFFSET 0x00213d74
+No containing function for 0x213d74
+
+WII RUNTIME 0x802298a0 -> DOL FILE OFFSET 0x00213d80
+No containing function for 0x213d80
+
+WII RUNTIME 0x802298ac -> DOL FILE OFFSET 0x00213d8c
+No containing function for 0x213d8c
+
+WII RUNTIME 0x802298b8 -> DOL FILE OFFSET 0x00213d98
+No containing function for 0x213d98
+
+WII RUNTIME 0x802298cc -> DOL FILE OFFSET 0x00213dac
+No containing function for 0x213dac
+
+WII RUNTIME 0x802298e0 -> DOL FILE OFFSET 0x00213dc0
+No containing function for 0x213dc0
+
+WII RUNTIME 0x802298f0 -> DOL FILE OFFSET 0x00213dd0
+No containing function for 0x213dd0
+
+WII RUNTIME 0x80229900 -> DOL FILE OFFSET 0x00213de0
+No containing function for 0x213de0
+
+WII RUNTIME 0x80229910 -> DOL FILE OFFSET 0x00213df0
+No containing function for 0x213df0
+
+WII RUNTIME 0x80229918 -> DOL FILE OFFSET 0x00213df8
+No containing function for 0x213df8
+
+WII RUNTIME 0x80229928 -> DOL FILE OFFSET 0x00213e08
+No containing function for 0x213e08

@@ -240,6 +240,12 @@ def open_frame_data_loading_window(slot_label, char_name=""):
             wraplength=550,
         ).pack(anchor="w", pady=(9, 0))
         win.protocol("WM_DELETE_WINDOW", lambda: _close_loading_on_tk(label))
+        try:
+            win.deiconify()
+            win.lift()
+            win.focus_force()
+        except Exception:
+            pass
 
     tk_call(create)
 

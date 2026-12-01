@@ -1,0 +1,104 @@
+FLAT OFFSET 0x120b3c FUNCTION 00120b3c FUN_00120b3c
+ENTRY REFERENCES: 00120e60
+
+bool FUN_00120b3c(int param_1,undefined4 param_2)
+
+{
+  undefined4 uVar1;
+  
+  if (param_1 != 0) {
+    FUN_00120ab8();
+    uVar1 = FUN_0011077c(param_2);
+    *(undefined4 *)(param_1 + 0x204) = uVar1;
+    *(undefined4 *)(param_1 + 0x200) = param_2;
+  }
+  return param_1 != 0;
+}
+
+
+
+FLAT OFFSET 0x140ac0 FUNCTION 00140ac0 FUN_00140ac0
+ENTRY REFERENCES: 0011e318, 00120e2c, 000ca184, 000ca308, 000cb870, 000cb9b8
+
+undefined4 FUN_00140ac0(int param_1,undefined4 param_2,int param_3)
+
+{
+  int iVar1;
+  undefined4 uVar2;
+  int unaff_r13;
+  
+  iVar1 = FUN_00139e50(param_3 + 0x30);
+  if (iVar1 == 0) {
+    uVar2 = 0;
+  }
+  else {
+    uVar2 = FUN_001409a8(*(int *)(unaff_r13 + -0x6740) + param_1 * 0x30,iVar1,param_2);
+  }
+  return uVar2;
+}
+
+
+
+FLAT OFFSET 0x140d70 FUNCTION 00140d70 FUN_00140d70
+ENTRY REFERENCES: 00026958, 00056d44, 00057230, 0005728c, 000572d4, 00057340, 000573ec, 0005744c, 001292f4, 0005ebec, 0005ef88, 0005f390, 0005ffbc, 0005fb28, 0005fb68, 0005fef8, 0011b60c, 0006df08, 0006dfbc, 0011e338, 00120e68, 0016dc10, 0017804c, 0017809c
+
+void FUN_00140d70(void)
+
+{
+  int iVar1;
+  undefined4 uVar2;
+  
+  iVar1 = FUN_00140cbc();
+  if (*(int *)(iVar1 + 8) != 0) {
+    uVar2 = FUN_00140a18();
+    (**(code **)(iVar1 + 8))(uVar2,0);
+  }
+  return;
+}
+
+
+
+FLAT OFFSET 0x120de0 FUNCTION 00120d88 FUN_00120d88
+ENTRY REFERENCES: 00116d98
+
+undefined4 FUN_00120d88(void)
+
+{
+  int iVar1;
+  int unaff_r13;
+  undefined4 uVar2;
+  
+  uVar2 = 0;
+  if (*(int *)(unaff_r13 + -0x6830) == 0) {
+    iVar1 = FUN_001390e8(1,0x4f800,0,0x4004);
+    *(int *)(unaff_r13 + -0x6830) = iVar1;
+    if (iVar1 == 0) {
+      return 0;
+    }
+  }
+  if (*(int *)(unaff_r13 + -0x682c) == 0) {
+    iVar1 = FUN_00120e0c();
+    *(int *)(unaff_r13 + -0x682c) = iVar1;
+    if (iVar1 != 0) {
+      uVar2 = 1;
+    }
+  }
+  return uVar2;
+}
+
+
+
+FLAT OFFSET 0x121d44 FUNCTION 00121d44 FUN_00121d44
+ENTRY REFERENCES: 00124fdc
+
+undefined4 * FUN_00121d44(undefined4 *param_1)
+
+{
+  param_1[0x111] = 0x80386318;
+  *param_1 = 0;
+  param_1[1] = 0;
+  param_1[0x10d] = 0;
+  FUN_00121f28();
+  return param_1;
+}
+

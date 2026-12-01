@@ -8,6 +8,24 @@
 from pathlib import Path
 from glob import glob
 
+from pathlib import Path
+from PyInstaller.utils.hooks import collect_submodules
+
+# Discover native HUD resources in the source tree, preserving relative paths.
+def _native_resources():
+    result = []
+    for name in ('tvc_font_original.bin', 'tvc_font_v10.bin', 'v12_payload.bin'):
+        matches = sorted(f for root in ('tvcgui', 'assets', 'data') if Path(root).is_dir() for f in Path(root).rglob(name) if f.is_file())
+        if Path(name).is_file():
+            matches.append(Path(name))
+        if not matches:
+            raise SystemExit(f'[spec] required native HUD resource missing: {name}')
+        result.extend((str(f), str(f.parent)) for f in matches)
+    return result
+
+# Include dynamically loaded Continuo modules without guessing module names.
+_native_imports = collect_submodules('tvcgui')
+
 block_cipher = None
 
 
@@ -50,6 +68,7 @@ datas += _data_file('data/combat/projectile_ids.json', 'data/combat')
 # megacrash_trainer.json is intentionally not bundled.
 # Megacrash must default OFF for every exported build; runtime saves stay local.
 datas += _data_dir('missions', 'missions')
+datas += _native_resources()
 
 a = Analysis(
     ['launcher.py'],
@@ -139,7 +158,7 @@ a = Analysis(
         'subprocess',
         'ctypes',
         'ctypes.wintypes',
-    ],
+    ] + _native_imports,
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],

@@ -43,7 +43,7 @@ from .write_helpers import (
     write_speed_mod_inline,
     write_u32_field_inline,
 )
-from .widgets import ask_integer_with_help, get_field_help, apply_titlebar_icon
+from .widgets import ask_integer_with_help, get_field_help, apply_titlebar_icon, raise_and_focus
 from .timing_observations import apply_observations_to_scan_data
 from . import patch_runtime as FDPatchRuntime
 from .frame_map import build_map, export_map
@@ -367,6 +367,7 @@ class LeanFrameDataWindow(FDCellEditorsMixin):
         self._bind_events()
         self._apply_filters(reset_page=True)
         self.root.protocol("WM_DELETE_WINDOW", self._on_close)
+        raise_and_focus(self.root)
 
     # ------------------------------------------------------------------ UI
 
@@ -2384,6 +2385,8 @@ class LeanFrameDataWindow(FDCellEditorsMixin):
 
 
 def open_editable_frame_data_window(slot_label, scan_data):
+    import time
+    launch_started = time.perf_counter()
     if not scan_data:
         return
     target = None
@@ -2414,6 +2417,13 @@ def open_editable_frame_data_window(slot_label, scan_data):
                 pass
 
     def create(master_root):
+        ui_started = time.perf_counter()
         LeanFrameDataWindow(master_root, slot_label, target)
+        elapsed = (time.perf_counter() - ui_started) * 1000.0
+        if elapsed >= 250.0:
+            print(f"[fd window] Tk construction {slot_label}: {elapsed:.0f} ms", flush=True)
 
+    prep_elapsed = (time.perf_counter() - launch_started) * 1000.0
+    if prep_elapsed >= 250.0:
+        print(f"[fd window] profile preparation {slot_label}: {prep_elapsed:.0f} ms", flush=True)
     tk_call(create)

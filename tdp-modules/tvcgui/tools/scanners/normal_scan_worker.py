@@ -45,6 +45,19 @@ def _scan_process_entry(mode: str, kwargs: dict, compact_path: str, rich_path: s
                 preview_only=False,
                 **dict(kwargs or {}),
             )
+        elif mode == "workbench":
+            slot = str((kwargs or {}).get("workbench_slot") or "")
+            snapshot = (kwargs or {}).get("snapshot")
+            if snapshot is None:
+                raise RuntimeError("workbench child requires a parent-validated compact snapshot")
+            rich = normal_scanner.load_workbench_from_snapshot(
+                snapshot,
+                target_slot=slot or None,
+            )
+            # Do not scan Dolphin memory in this child. The compact snapshot
+            # was validated by the parent process and is sufficient for the
+            # workbench's profile rebase.
+            compact = snapshot
         else:
             rich = normal_scanner.scan_once(
                 force_dynamic=False,
@@ -54,11 +67,12 @@ def _scan_process_entry(mode: str, kwargs: dict, compact_path: str, rich_path: s
 
         # Dynamic scans persist their profile before returning. Read the tiny
         # immutable preview afterward so the HUD never needs the rich result.
-        compact = normal_scanner.scan_once(
-            force_dynamic=False,
-            cache_only=True,
-            preview_only=True,
-        )
+        if mode != "workbench":
+            compact = normal_scanner.scan_once(
+                force_dynamic=False,
+                cache_only=True,
+                preview_only=True,
+            )
         with open(compact_path, "wb") as handle:
             pickle.dump(compact, handle, protocol=pickle.HIGHEST_PROTOCOL)
         if retain_rich:
@@ -96,6 +110,7 @@ class ScanNormalsWorker(threading.Thread):
         self._request_count = 0
         self._want_full = False
         self._want_workbench = False
+        self._workbench_slot = ""
         self._full_kwargs = {}
         self._retain_rich = True
         self._last_mode = "none"
@@ -172,6 +187,8 @@ class ScanNormalsWorker(threading.Thread):
                     self._want_full = False
                     self._want_workbench = False
                     self._full_kwargs = {}
+                    workbench_slot = str(self._workbench_slot or "")
+                    self._workbench_slot = ""
 
                 mode = "cache"
                 rich = None
@@ -194,28 +211,39 @@ class ScanNormalsWorker(threading.Thread):
                         res = self._full_scan_func(**full_kwargs) if full_kwargs else self._full_scan_func()
                         rich = res
                 elif want_workbench and self._workbench_scan_func is not None:
-                    # Workbench requests are cache-only profile loads. Spawning
-                    # a second Python/PyInstaller process on Windows is very
-                    # expensive and also throws away the in-process profile
-                    # cache. Dynamic/full discovery remains process-isolated.
+                    # Keep the parsed character profiles in this worker's
+                    # normal_scanner module cache. A child process paid its
+                    # startup cost on every click and discarded that cache as
+                    # soon as the editor opened.
                     mode = "workbench"
-                    res = None
-                    # The compact scanner already resolved slot identity/table
-                    # signature. If that snapshot is fresh, load the rich saved
-                    # profile directly from it with zero additional Dolphin
-                    # table reads. Fall back when stale/invalid so correctness
-                    # always wins over startup speed.
+                    started = time.perf_counter()
                     try:
                         age = time.time() - float(self._last_ts or 0.0)
                         snapshot = self._last if 0.0 <= age <= 2.0 else None
-                        if snapshot is not None:
-                            from tvcgui.tools.scanners import normal_scanner
-                            res = normal_scanner.load_workbench_from_snapshot(snapshot)
+                    except Exception:
+                        snapshot = None
+                    from tvcgui.tools.scanners import normal_scanner
+                    try:
+                        res = normal_scanner.load_workbench_from_snapshot(
+                            snapshot,
+                            target_slot=workbench_slot or None,
+                        ) if snapshot is not None else None
                     except Exception:
                         res = None
                     if res is None:
-                        res = self._workbench_scan_func()
+                        # Use the selected-slot cache-only path. It refreshes
+                        # live table identity in the owning Dolphin process and
+                        # caches the parsed profile for subsequent matches.
+                        res = normal_scanner.scan_once(
+                            force_dynamic=False,
+                            cache_only=True,
+                            preview_only=False,
+                            workbench_slot=workbench_slot or None,
+                        )
                     rich = res
+                    elapsed = (time.perf_counter() - started) * 1000.0
+                    if elapsed >= 1000.0:
+                        print(f"[fd profile] in-memory workbench load {workbench_slot or 'all slots'}: {elapsed:.0f} ms", flush=True)
                 else:
                     if self._cached_compact_after_heavy is not None:
                         res = self._cached_compact_after_heavy
@@ -241,7 +269,8 @@ class ScanNormalsWorker(threading.Thread):
                 with self._lock:
                     self._busy = False
 
-    def request(self, *, force_dynamic: bool = False, workbench: bool = False, retain_rich: bool = True, **full_scan_kwargs):
+    def request(self, *, force_dynamic: bool = False, workbench: bool = False,
+                workbench_slot: str = "", retain_rich: bool = True, **full_scan_kwargs):
         with self._lock:
             self._request_count += 1
             if force_dynamic:
@@ -250,6 +279,7 @@ class ScanNormalsWorker(threading.Thread):
             elif workbench:
                 self._want_workbench = True
                 self._retain_rich = bool(self._retain_rich and retain_rich)
+                self._workbench_slot = str(workbench_slot or "")
             if force_dynamic:
                 if full_scan_kwargs:
                     if self._full_kwargs:

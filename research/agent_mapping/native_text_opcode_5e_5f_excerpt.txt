@@ -1,0 +1,42 @@
+WII RUNTIME 0x80135AF4 -> DOL FILE OFFSET 0x0011ffd4
+QUERY 0x11ffd4 FUNCTION 0011ffd4 FUN_0011ffd4
+ENTRY REFERENCES: 
+
+void FUN_0011ffd4(undefined4 param_1,undefined4 param_2)
+
+{
+  int iVar1;
+  
+  iVar1 = FUN_0011f964();
+  iVar1 = FUN_00119d48(iVar1 + 0x600,param_1);
+  if (iVar1 != 0) {
+    FUN_00120048(iVar1,0);
+    FUN_00120050(iVar1,0);
+    FUN_00122040(iVar1,param_2);
+  }
+  return;
+}
+
+
+
+WII RUNTIME 0x80135CA0 -> DOL FILE OFFSET 0x00120180
+QUERY 0x120180 FUNCTION 00120180 FUN_00120180
+ENTRY REFERENCES: 
+
+void FUN_00120180(double param_1,double param_2,undefined4 param_3)
+
+{
+  int iVar1;
+  float local_28;
+  float local_24;
+  
+  iVar1 = FUN_0011f964();
+  iVar1 = FUN_00119d48(iVar1 + 0x600,param_3);
+  if (iVar1 != 0) {
+    local_28 = (float)param_1;
+    local_24 = (float)param_2;
+    FUN_001201e8(iVar1,&local_28);
+  }
+  return;
+}
+

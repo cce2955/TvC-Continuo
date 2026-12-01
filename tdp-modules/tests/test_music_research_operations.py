@@ -74,6 +74,27 @@ def test_gate_transitions_are_recorded_without_changing_fail_safe(tmp_path):
     assert controller._current_file is None
 
 
+def test_shutdown_restores_owned_ax_routes_before_audio_teardown(tmp_path):
+    controller = MusicController(root=tmp_path, mixer=Mixer(), start_sampler=False)
+
+    class Gate:
+        needs_restore = True
+
+    controller._ax_gate = Gate()
+    attempts = []
+
+    def restore(*, force=False):
+        attempts.append(force)
+        controller._ax_gate.needs_restore = False
+
+    controller._maintain_bgm = restore
+    controller.shutdown()
+
+    assert attempts == [True]
+    assert controller._desired_enabled is False
+    assert controller._audio_service_stop.is_set()
+
+
 def test_capture_exports_music_operations_once(monkeypatch, tmp_path):
     events = []
     def history(cursor):

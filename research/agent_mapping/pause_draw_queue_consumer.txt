@@ -1,0 +1,87 @@
+FLAT OFFSET 0x18c72c FUNCTION 0018c5c0 FUN_0018c5c0
+ENTRY REFERENCES: 0018c400, 0018c4b0
+
+/* WARNING: Globals starting with '_' overlap smaller symbols at the same address */
+
+void FUN_0018c5c0(double param_1,double param_2,int param_3)
+
+{
+  short sVar1;
+  int iVar2;
+  int iVar3;
+  int iVar4;
+  int iVar5;
+  undefined1 *puVar6;
+  int unaff_r13;
+  int iVar7;
+  
+  iVar5 = (int)*(short *)(unaff_r13 + -0x64c8);
+  if (iVar5 == 0xc0) {
+    return;
+  }
+  iVar7 = iVar5 * 0x20;
+  (&DAT_8048c398)[iVar7] = DAT_8048c379;
+  (&DAT_8048c399)[iVar7] = DAT_8048c37b;
+  *(undefined2 *)(&DAT_8048c39c + iVar7) = _DAT_8048c37c;
+  puVar6 = (undefined1 *)(iVar5 * 0x80 + -0x7fb72468);
+  iVar5 = 0;
+  *(undefined2 *)(&DAT_8048c39e + iVar7) = _DAT_8048c37e;
+  *(undefined2 *)(&DAT_8048c3a0 + iVar7) = _DAT_8048c380;
+  *(undefined2 *)(&DAT_8048c3a2 + iVar7) = _DAT_8048c382;
+  *(undefined4 *)(&DAT_8048c3ac + iVar7) = _DAT_8048c384;
+  *(undefined4 *)(&DAT_8048c3b0 + iVar7) = _DAT_8048c388;
+  *(ushort *)(&DAT_8048c39a + iVar7) = (ushort)DAT_8048c37a;
+  *(float *)(&DAT_8048c3a4 + iVar7) = (float)param_1;
+  *(float *)(&DAT_8048c3a8 + iVar7) = (float)param_2;
+  iVar7 = 5;
+  do {
+    iVar2 = param_3 + iVar5;
+    *puVar6 = *(undefined1 *)(param_3 + iVar5);
+    puVar6[1] = *(undefined1 *)(iVar2 + 1);
+    puVar6[2] = *(undefined1 *)(iVar2 + 2);
+    puVar6[3] = *(undefined1 *)(iVar2 + 3);
+    puVar6[4] = *(undefined1 *)(iVar2 + 4);
+    puVar6[5] = *(undefined1 *)(iVar2 + 5);
+    puVar6[6] = *(undefined1 *)(iVar2 + 6);
+    iVar3 = param_3 + iVar5 + 8;
+    puVar6[7] = *(undefined1 *)(iVar2 + 7);
+    iVar2 = iVar5 + 0x10;
+    puVar6[8] = *(undefined1 *)(param_3 + iVar5 + 8);
+    puVar6[9] = *(undefined1 *)(iVar3 + 1);
+    puVar6[10] = *(undefined1 *)(iVar3 + 2);
+    puVar6[0xb] = *(undefined1 *)(iVar3 + 3);
+    puVar6[0xc] = *(undefined1 *)(iVar3 + 4);
+    puVar6[0xd] = *(undefined1 *)(iVar3 + 5);
+    puVar6[0xe] = *(undefined1 *)(iVar3 + 6);
+    iVar4 = param_3 + iVar2;
+    puVar6[0xf] = *(undefined1 *)(iVar3 + 7);
+    iVar5 = iVar5 + 0x18;
+    puVar6[0x10] = *(undefined1 *)(param_3 + iVar2);
+    puVar6[0x11] = *(undefined1 *)(iVar4 + 1);
+    puVar6[0x12] = *(undefined1 *)(iVar4 + 2);
+    puVar6[0x13] = *(undefined1 *)(iVar4 + 3);
+    puVar6[0x14] = *(undefined1 *)(iVar4 + 4);
+    puVar6[0x15] = *(undefined1 *)(iVar4 + 5);
+    puVar6[0x16] = *(undefined1 *)(iVar4 + 6);
+    puVar6[0x17] = *(undefined1 *)(iVar4 + 7);
+    puVar6 = puVar6 + 0x18;
+    iVar7 = iVar7 + -1;
+  } while (iVar7 != 0);
+  sVar1 = *(short *)(unaff_r13 + -0x64c8);
+  iVar7 = iVar5 + param_3;
+  iVar2 = sVar1 * 0x80 + -0x7fb72468;
+  *(undefined1 *)(iVar2 + iVar5) = *(undefined1 *)(param_3 + iVar5);
+  iVar5 = iVar5 + iVar2;
+  *(undefined1 *)(iVar5 + 1) = *(undefined1 *)(iVar7 + 1);
+  *(undefined1 *)(iVar5 + 2) = *(undefined1 *)(iVar7 + 2);
+  *(undefined1 *)(iVar5 + 3) = *(undefined1 *)(iVar7 + 3);
+  *(undefined1 *)(iVar5 + 4) = *(undefined1 *)(iVar7 + 4);
+  *(undefined1 *)(iVar5 + 5) = *(undefined1 *)(iVar7 + 5);
+  *(undefined1 *)(iVar5 + 6) = *(undefined1 *)(iVar7 + 6);
+  *(undefined1 *)(iVar5 + 7) = 0;
+  *(int *)(&DAT_8048c3b4 + sVar1 * 0x20) = iVar2;
+  *(short *)(unaff_r13 + -0x64c8) = sVar1 + 1;
+  DAT_8048c37a = 0;
+  return;
+}
+

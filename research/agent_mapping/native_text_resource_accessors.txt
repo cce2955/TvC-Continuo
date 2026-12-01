@@ -1,0 +1,48 @@
+FLAT OFFSET 0x120f64 FUNCTION 00120f64 FUN_00120f64
+ENTRY REFERENCES: 001225b0
+
+int FUN_00120f64(int param_1)
+
+{
+  return param_1 + 0x28;
+}
+
+
+
+FLAT OFFSET 0x120f6c FUNCTION 00120f6c FUN_00120f6c
+ENTRY REFERENCES: 001225a8
+
+ushort FUN_00120f6c(void)
+
+{
+  ushort *puVar1;
+  
+  puVar1 = (ushort *)FUN_00120f5c();
+  return *puVar1 << 8 | *puVar1 >> 8;
+}
+
+
+
+FLAT OFFSET 0x120f98 FUNCTION 00120f98 FUN_00120f98
+ENTRY REFERENCES: 001226a0
+
+void FUN_00120f98(int param_1)
+
+{
+  *(undefined4 *)(param_1 + 0x70) = 0x80386248;
+  return;
+}
+
+
+
+FLAT OFFSET 0x121f50 FUNCTION 00121f28 FUN_00121f28
+ENTRY REFERENCES: 00121e3c, 00121d74, 00121dc8
+
+void FUN_00121f28(int param_1)
+
+{
+  func_0xfffee830(param_1 + 0xc,0,0x428);
+  FUN_00121f68(param_1);
+  return;
+}
+

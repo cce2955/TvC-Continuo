@@ -1,0 +1,202 @@
+WII RUNTIME 0x801371ac -> DOL FILE OFFSET 0x0012168c
+QUERY 0x12168c FUNCTION 0012168c FUN_0012168c
+ENTRY REFERENCES: 001213a0
+
+undefined4 FUN_0012168c(int param_1,int param_2,int param_3)
+
+{
+  int iVar1;
+  int iVar2;
+  
+  if (param_3 != 0) {
+    iVar1 = FUN_001213dc();
+    if (iVar1 == 1) {
+      iVar1 = *(int *)(param_1 + 0x3c);
+      if (iVar1 != 0) {
+        for (iVar2 = 0; iVar2 < param_2; iVar2 = iVar2 + 1) {
+          func_0xfffee4e0(iVar1 + 4,param_3,0x10);
+          iVar1 = iVar1 + 0x14;
+          param_3 = param_3 + 0x10;
+        }
+        return 1;
+      }
+    }
+    else if (iVar1 == 2) {
+      iVar1 = *(int *)(param_1 + 0x3c);
+      if (iVar1 != 0) {
+        for (iVar2 = 0; iVar2 < param_2; iVar2 = iVar2 + 1) {
+          func_0xfffee4e0(iVar1 + 4,param_3,0x24);
+          iVar1 = iVar1 + 0x28;
+          param_3 = param_3 + 0x24;
+        }
+        return 1;
+      }
+    }
+    else {
+      iVar1 = *(int *)(param_1 + 0x3c);
+      if (iVar1 != 0) {
+        for (iVar2 = 0; iVar2 < param_2; iVar2 = iVar2 + 1) {
+          func_0xfffee4e0(iVar1 + 4,param_3,8);
+          iVar1 = iVar1 + 0xc;
+          param_3 = param_3 + 8;
+        }
+        return 1;
+      }
+    }
+  }
+  return 0;
+}
+
+
+
+WII RUNTIME 0x801372d4 -> DOL FILE OFFSET 0x001217b4
+QUERY 0x1217b4 FUNCTION 001217b4 FUN_001217b4
+ENTRY REFERENCES: 0012280c, 00122c6c
+
+undefined4 FUN_001217b4(char *param_1,int param_2)
+
+{
+  int iVar1;
+  undefined4 uVar2;
+  
+  if (*param_1 != '\0') {
+    iVar1 = FUN_001213dc();
+    if (iVar1 == 1) {
+      if (param_2 < *(int *)(param_1 + 0x10)) {
+        uVar2 = (**(code **)(*(int *)(*(int *)(param_1 + 0x3c) + param_2 * 0x14) + 0xc))();
+        return uVar2;
+      }
+    }
+    else if (iVar1 == 2) {
+      if (param_2 < *(int *)(param_1 + 0x10)) {
+        uVar2 = (**(code **)(*(int *)(*(int *)(param_1 + 0x3c) + param_2 * 0x28) + 0xc))();
+        return uVar2;
+      }
+    }
+    else if (param_2 < *(int *)(param_1 + 0x10)) {
+      uVar2 = (**(code **)(*(int *)(*(int *)(param_1 + 0x3c) + param_2 * 0xc) + 0xc))();
+      return uVar2;
+    }
+  }
+  return 0;
+}
+
+
+
+WII RUNTIME 0x801373bc -> DOL FILE OFFSET 0x0012189c
+QUERY 0x12189c FUNCTION 0012189c FUN_0012189c
+ENTRY REFERENCES: 00122840, 0012346c
+
+undefined4 FUN_0012189c(char *param_1,undefined4 *param_2,int param_3)
+
+{
+  int iVar1;
+  undefined4 *puVar2;
+  
+  if (*param_1 != '\0') {
+    iVar1 = FUN_001213dc();
+    if (iVar1 == 1) {
+      if (param_3 < *(int *)(param_1 + 0x10)) {
+        puVar2 = (undefined4 *)
+                 (**(code **)(*(int *)(*(int *)(param_1 + 0x3c) + param_3 * 0x14) + 0x10))();
+        *param_2 = *puVar2;
+        param_2[1] = puVar2[1];
+        return 1;
+      }
+    }
+    else {
+      if (iVar1 != 2) {
+        *param_2 = *(undefined4 *)(param_1 + 0x2c);
+        param_2[1] = *(undefined4 *)(param_1 + 0x30);
+        return 1;
+      }
+      if (param_3 < *(int *)(param_1 + 0x10)) {
+        puVar2 = (undefined4 *)
+                 (**(code **)(*(int *)(*(int *)(param_1 + 0x3c) + param_3 * 0x28) + 0x10))();
+        *param_2 = *puVar2;
+        param_2[1] = puVar2[1];
+        return 1;
+      }
+    }
+  }
+  return 0;
+}
+
+
+
+WII RUNTIME 0x801376bc -> DOL FILE OFFSET 0x00121b9c
+QUERY 0x121b9c FUNCTION 00121b9c FUN_00121b9c
+ENTRY REFERENCES: 00119050
+
+uint FUN_00121b9c(char *param_1,uint param_2)
+
+{
+  int iVar1;
+  uint uVar2;
+  
+  if (*param_1 != '\0') {
+    iVar1 = FUN_001213dc();
+    if (iVar1 == 2) {
+      if ((int)param_2 < *(int *)(param_1 + 0x10)) {
+        uVar2 = (**(code **)(*(int *)(*(int *)(param_1 + 0x3c) + param_2 * 0x28) + 0x18))();
+        return uVar2;
+      }
+    }
+    else if ((int)param_2 < *(int *)(param_1 + 0x10)) {
+      return param_2 / *(uint *)(param_1 + 0x20);
+    }
+  }
+  return 0xffffffff;
+}
+
+
+
+WII RUNTIME 0x80137754 -> DOL FILE OFFSET 0x00121c34
+QUERY 0x121c34 FUNCTION 00121c34 FUN_00121c34
+ENTRY REFERENCES: 001234c0
+
+undefined4 FUN_00121c34(char *param_1,int param_2)
+
+{
+  int iVar1;
+  undefined4 uVar2;
+  
+  if (*param_1 != '\0') {
+    iVar1 = FUN_001213dc();
+    if (iVar1 == 1) {
+      if (param_2 < *(int *)(param_1 + 0x10)) {
+        uVar2 = (**(code **)(*(int *)(*(int *)(param_1 + 0x3c) + param_2 * 0x14) + 0x1c))();
+        return uVar2;
+      }
+    }
+    else if (iVar1 == 2) {
+      if (param_2 < *(int *)(param_1 + 0x10)) {
+        uVar2 = (**(code **)(*(int *)(*(int *)(param_1 + 0x3c) + param_2 * 0x28) + 0x1c))();
+        return uVar2;
+      }
+    }
+    else if (param_2 < *(int *)(param_1 + 0x10)) {
+      uVar2 = (**(code **)(*(int *)(*(int *)(param_1 + 0x3c) + param_2 * 0xc) + 0x1c))();
+      return uVar2;
+    }
+  }
+  return 0;
+}
+
+
+
+WII RUNTIME 0x80137864 -> DOL FILE OFFSET 0x00121d44
+QUERY 0x121d44 FUNCTION 00121d44 FUN_00121d44
+ENTRY REFERENCES: 00124fdc
+
+undefined4 * FUN_00121d44(undefined4 *param_1)
+
+{
+  param_1[0x111] = 0x80386318;
+  *param_1 = 0;
+  param_1[1] = 0;
+  param_1[0x10d] = 0;
+  FUN_00121f28();
+  return param_1;
+}
+

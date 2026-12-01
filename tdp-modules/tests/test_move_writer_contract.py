@@ -30,25 +30,29 @@ class MoveWriterContractTests(unittest.TestCase):
         self.writes.append((addr, value))
         return True
 
+    def _wbytes(self, addr, data):
+        self.writes.append((addr, bytes(data)))
+        return True
+
     def test_damage_writes_exact_three_bytes_at_packet_plus_five(self):
         mv = {"damage_addr": 0x9000}
-        with patch.object(mw, "rbytes", return_value=DAMAGE_HEADER + b"\0" * 20), patch.object(mw, "wd8", self._wd8):
+        with patch.object(mw, "rbytes", return_value=DAMAGE_HEADER + b"\0" * 20), patch.object(mw, "wbytes", self._wbytes):
             self.assertTrue(mw.write_damage(mv, 0x123456))
-        self.assertEqual(self.writes, [(0x9005, 0x12), (0x9006, 0x34), (0x9007, 0x56)])
+        self.assertEqual(self.writes, [(0x9005, b"\x12\x34\x56")])
 
     def test_damage_uses_explicit_value_address_when_present(self):
         mv = {"damage_addr": 0x9000, "damage_value_addr": 0x9011}
-        with patch.object(mw, "rbytes", return_value=DAMAGE_HEADER + b"\0" * 20), patch.object(mw, "wd8", self._wd8):
+        with patch.object(mw, "rbytes", return_value=DAMAGE_HEADER + b"\0" * 20), patch.object(mw, "wbytes", self._wbytes):
             self.assertTrue(mw.write_damage(mv, 9))
-        self.assertEqual(self.writes, [(0x9011, 0), (0x9012, 0), (0x9013, 9)])
+        self.assertEqual(self.writes, [(0x9011, b"\x00\x00\x09")])
 
     def test_damage_rejects_stale_packet_header_without_write(self):
-        with patch.object(mw, "rbytes", return_value=b"\0" * 32), patch.object(mw, "wd8", self._wd8):
+        with patch.object(mw, "rbytes", return_value=b"\0" * 32), patch.object(mw, "wbytes", self._wbytes):
             self.assertFalse(mw.write_damage({"damage_addr": 0x9000}, 99))
         self.assertEqual(self.writes, [])
 
     def test_damage_rejects_unverified_target_without_write(self):
-        with patch.object(mw, "rbytes", return_value=DAMAGE_HEADER + b"\0" * 20), patch.object(mw, "wd8", self._wd8):
+        with patch.object(mw, "rbytes", return_value=DAMAGE_HEADER + b"\0" * 20), patch.object(mw, "wbytes", self._wbytes):
             self.assertFalse(mw.write_damage({"damage_addr": 0x9000, "damage_write_verified": False}, 99))
         self.assertEqual(self.writes, [])
 
@@ -94,11 +98,11 @@ class MoveWriterContractTests(unittest.TestCase):
         self.assertEqual(self.writes, [(0xC000, 0xFE)])
 
     def test_damage_masks_to_twenty_four_bits(self):
-        with patch.object(mw, "rbytes", return_value=DAMAGE_HEADER + b"\0" * 20), patch.object(mw, "wd8", self._wd8):
+        with patch.object(mw, "rbytes", return_value=DAMAGE_HEADER + b"\0" * 20), patch.object(mw, "wbytes", self._wbytes):
             self.assertTrue(mw.write_damage({"damage_addr": 0x9000}, 0x12345678))
-        self.assertEqual(self.writes, [(0x9005, 0x34), (0x9006, 0x56), (0x9007, 0x78)])
+        self.assertEqual(self.writes, [(0x9005, b"\x34\x56\x78")])
 
     def test_transport_without_rbytes_preserves_legacy_writer_compatibility(self):
-        with patch.object(mw, "rbytes", side_effect=RuntimeError("no read transport")), patch.object(mw, "wd8", self._wd8):
+        with patch.object(mw, "rbytes", side_effect=RuntimeError("no read transport")), patch.object(mw, "wbytes", self._wbytes):
             self.assertTrue(mw.write_damage({"damage_addr": 0x9000}, 1))
-        self.assertEqual(self.writes[-1], (0x9007, 1))
+        self.assertEqual(self.writes[-1], (0x9005, b"\x00\x00\x01"))

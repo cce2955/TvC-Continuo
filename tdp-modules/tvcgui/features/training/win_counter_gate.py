@@ -1,11 +1,15 @@
 from __future__ import annotations
 
 import time
+from threading import Lock
 from typing import Any, Iterable
 
 # The three appended Yami variations load a different/unsafe HUD resource route.
 # Do not touch the shared digit texture panes while any one is resident.
 YAMI_CHARACTER_IDS = frozenset((0x17, 0x18, 0x19))
+
+# The native HUD probe temporarily owns the WIN/NEW HERO/S enable bytes.
+WIN_PANE_MODE_LOCK = Lock()
 
 _STATE: dict[str, object] = {
     "active": False,

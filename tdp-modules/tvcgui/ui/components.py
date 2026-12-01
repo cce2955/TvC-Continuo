@@ -504,6 +504,7 @@ def _layout_command_section(
 # Visuals has its own LAB slot. The hit-test bridge keeps the existing
 # character-select window callback working outside the main click handler.
 _CHAR_SELECT_VISUALS_RECT = pygame.Rect(-10000, -10000, 0, 0)
+_NATIVE_EDITOR_PRESSED = False
 
 
 def character_select_visuals_hit_test(pos: tuple[int, int] | None = None) -> bool:
@@ -525,6 +526,8 @@ def _command_dock_layout(width: int, tools_open: bool) -> tuple[dict[str, tuple[
         ("hud_btn", 100),
         ("info_set_btn", 104),
         ("settings_btn", 74),
+        ("win", 120),
+        ("native_editor", 108),
         ("custom_music", 106),  # A single setup button; output modes live in the music window
     ]
     section, rects = _layout_command_section(width_i, y, "HUD", hud_specs)
@@ -569,7 +572,6 @@ def _command_dock_layout(width: int, tools_open: bool) -> tuple[dict[str, tuple[
         lab_specs = [
             ("research_recorder", 148),
             ("assist", 106),
-            ("win", 124),
             ("ko", 122),
             ("extra", 166),
             ("stage", 116),
@@ -697,7 +699,7 @@ def draw_top_command_dock(
     t_ms: int = 0,
 ) -> DockRegions:
     """Draw a responsive command dock using the same glass-card language as the HUD."""
-    global _CHAR_SELECT_VISUALS_RECT
+    global _CHAR_SELECT_VISUALS_RECT, _NATIVE_EDITOR_PRESSED
     del megacrash_trainer_chance, megacrash_trainer_mode, megacrash_trainer_delay_frames
     del megacrash_trainer_cooldown_sec, megacrash_trainer_cooldown_remaining
     del solo_team_active
@@ -743,7 +745,6 @@ def draw_top_command_dock(
     as_btn_rect = off.copy()
     megacrash_btn_rect = off.copy()
     memdump_btn_rect = off.copy()
-    win_counter_btn_rect = off.copy()
     overseer_btn_rect = off.copy()
     select_probe_btn_rect = off.copy()
     yami_stage_btn_rect = off.copy()
@@ -785,6 +786,7 @@ def draw_top_command_dock(
 
     hud = draw_section("hud")
     hud_btn_rect = hud["hud_btn"]
+    win_counter_btn_rect = hud["win"]
     interaction_card_btn_rect = off.copy()
     combo_card_btn_rect = off.copy()
     info_set_btn_rect = hud["info_set_btn"]
@@ -831,6 +833,20 @@ def draw_top_command_dock(
         active=bool(overlay_enabled), hover=hud_btn_rect.collidepoint(mx, my), accent=GUI_APP_ACCENT,
         fill=(43, 58, 86) if overlay_enabled else (27, 33, 45), align="center",
     )
+    draw_glass_button(
+        screen, win_counter_btn_rect, "Win Score/Queue", dockfont,
+        active=bool(win_score_enabled), hover=win_counter_btn_rect.collidepoint(mx, my), accent=GUI_APP_ACCENT,
+        fill=(43, 58, 86) if win_score_enabled else (27, 33, 45), align="center",
+    )
+    native_editor_rect = hud["native_editor"]
+    pressed = bool(pygame.mouse.get_pressed(3)[0])
+    if pressed and not _NATIVE_EDITOR_PRESSED and native_editor_rect.collidepoint(mx, my):
+        from tvcgui.features.native_tournament.window import open_editor
+        open_editor()
+    _NATIVE_EDITOR_PRESSED = pressed
+    draw_glass_button(screen, native_editor_rect, "In-Game Text", dockfont,
+        active=False, hover=native_editor_rect.collidepoint(mx, my), accent=GUI_APP_ACCENT,
+        fill=(27, 33, 45), align="center")
     info_set_name = str(hud_info_set or "CUSTOM").strip().upper()
     info_set_accent = {
         "CORE": GUI_APP_ACCENT,
@@ -997,7 +1013,6 @@ def draw_top_command_dock(
         _CHAR_SELECT_VISUALS_RECT = lab["visuals"].copy()
         ko_control_btn_rect = lab["ko"]
         memdump_btn_rect = lab["dump"]
-        win_counter_btn_rect = lab["win"]
         overseer_btn_rect = lab["status"]
 
         draw_glass_button(screen, research_recorder_rect, "Research Recorder", dockfont, hover=research_recorder_rect.collidepoint(mx, my), accent=GUI_ACCENT_PURPLE, align="center")
@@ -1029,11 +1044,6 @@ def draw_top_command_dock(
             screen, memdump_btn_rect, dump_label, dockfont, active=bool(mem_dump_active),
             hover=memdump_btn_rect.collidepoint(mx, my), accent=GUI_APP_ACCENT,
             fill=(43, 58, 86) if mem_dump_active else (27, 33, 45), align="center",
-        )
-        draw_glass_button(
-            screen, win_counter_btn_rect, "Win Score: ON" if win_score_enabled else "Win Score: OFF", dockfont,
-            active=bool(win_score_enabled), hover=win_counter_btn_rect.collidepoint(mx, my), accent=GUI_APP_ACCENT,
-            fill=(43, 58, 86) if win_score_enabled else (27, 33, 45), align="center",
         )
         draw_glass_button(screen, overseer_btn_rect, "Tool Status", dockfont, hover=overseer_btn_rect.collidepoint(mx, my), accent=GUI_APP_ACCENT, align="center")
     else:
@@ -1096,6 +1106,10 @@ def draw_top_command_dock(
         elif help_btn_rect.collidepoint(mx, my):
             help_tip = "Help opens the built-in guide for HUD controls, frame data, trainers, charge tracking, and setup tools."
             help_accent = GUI_APP_ACCENT
+        elif win_counter_btn_rect.collidepoint(mx, my):
+            help_tip = "Win Score/Queue opens win counts, tournament scoring and lobby management."
+        elif native_editor_rect.collidepoint(mx, my):
+            help_tip = "In-Game Text opens native text positioning, notifications and previews."
         elif music_button_rect.collidepoint(mx, my):
             help_tip = "Custom Music opens music sources, playlists, folder locations and native audio preferences."
             help_accent = GUI_ACCENT_GOLD
@@ -1113,7 +1127,6 @@ def draw_top_command_dock(
         as_btn_rect = off.copy()
         megacrash_btn_rect = off.copy()
         memdump_btn_rect = off.copy()
-        win_counter_btn_rect = off.copy()
         overseer_btn_rect = off.copy()
         select_probe_btn_rect = off.copy()
         yami_stage_btn_rect = off.copy()

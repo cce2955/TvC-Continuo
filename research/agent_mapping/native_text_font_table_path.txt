@@ -1,0 +1,170 @@
+FLAT OFFSET 0x121228 FUNCTION 00121228 FUN_00121228
+ENTRY REFERENCES: 00120a34
+
+char FUN_00121228(char *param_1,uint param_2,int param_3,undefined4 param_4)
+
+{
+  int iVar1;
+  char cVar2;
+  int iVar3;
+  
+  if (param_2 < 0x10) {
+    *param_1 = '\0';
+    cVar2 = '\x01';
+    FUN_00121614();
+    if (param_3 != 0) {
+      func_0xfffee4e0(param_1 + 0xc,param_3,0x30);
+    }
+    *(uint *)(param_1 + 8) = param_2;
+    if (0 < *(int *)(param_1 + 0x10)) {
+      iVar1 = FUN_001213dc(param_1);
+      if (iVar1 == 1) {
+        iVar3 = *(int *)(param_1 + 0x10);
+        iVar1 = FUN_0011f878(iVar3 * 0x14 + 0x10);
+        if (iVar1 != 0) {
+          iVar1 = FUN_00192e98(iVar1,0x8013700c,0x80137048,0x14,iVar3);
+        }
+        *(int *)(param_1 + 0x3c) = iVar1;
+      }
+      else if (iVar1 == 2) {
+        iVar3 = *(int *)(param_1 + 0x10);
+        iVar1 = FUN_0011f878(iVar3 * 0x28 + 0x10);
+        if (iVar1 != 0) {
+          iVar1 = FUN_00192e98(iVar1,0x801370a0,0x801370dc,0x28,iVar3);
+        }
+        *(int *)(param_1 + 0x3c) = iVar1;
+      }
+      else {
+        iVar3 = *(int *)(param_1 + 0x10);
+        iVar1 = FUN_0011f878(iVar3 * 0xc + 0x10);
+        if (iVar1 != 0) {
+          iVar1 = FUN_00192e98(iVar1,0x80136f28,0x80136fb4,0xc,iVar3);
+        }
+        *(int *)(param_1 + 0x3c) = iVar1;
+      }
+    }
+    if ((*(int *)(param_1 + 0x3c) == 0) ||
+       (iVar1 = FUN_0012168c(param_1,*(undefined4 *)(param_1 + 0x10),param_4), iVar1 == 0)) {
+      cVar2 = '\0';
+    }
+    if (cVar2 == '\0') {
+      FUN_00121614(param_1);
+    }
+    *param_1 = cVar2;
+  }
+  else {
+    cVar2 = '\0';
+  }
+  return cVar2;
+}
+
+
+
+FLAT OFFSET 0x121b9c FUNCTION 00121b9c FUN_00121b9c
+ENTRY REFERENCES: 00119050
+
+uint FUN_00121b9c(char *param_1,uint param_2)
+
+{
+  int iVar1;
+  uint uVar2;
+  
+  if (*param_1 != '\0') {
+    iVar1 = FUN_001213dc();
+    if (iVar1 == 2) {
+      if ((int)param_2 < *(int *)(param_1 + 0x10)) {
+        uVar2 = (**(code **)(*(int *)(*(int *)(param_1 + 0x3c) + param_2 * 0x28) + 0x18))();
+        return uVar2;
+      }
+    }
+    else if ((int)param_2 < *(int *)(param_1 + 0x10)) {
+      return param_2 / *(uint *)(param_1 + 0x20);
+    }
+  }
+  return 0xffffffff;
+}
+
+
+
+FLAT OFFSET 0x121214 FUNCTION 001211c8 FUN_001211c8
+ENTRY REFERENCES: 
+
+int FUN_001211c8(int param_1,int param_2)
+
+{
+  if (param_1 != 0) {
+    *(undefined4 *)(param_1 + 0x40) = 0x80386258;
+    FUN_00121614();
+    if (0 < param_2) {
+      FUN_0011f8cc(param_1);
+    }
+  }
+  return param_1;
+}
+
+
+
+FLAT OFFSET 0x1217b4 FUNCTION 001217b4 FUN_001217b4
+ENTRY REFERENCES: 0012280c, 00122c6c
+
+undefined4 FUN_001217b4(char *param_1,int param_2)
+
+{
+  int iVar1;
+  undefined4 uVar2;
+  
+  if (*param_1 != '\0') {
+    iVar1 = FUN_001213dc();
+    if (iVar1 == 1) {
+      if (param_2 < *(int *)(param_1 + 0x10)) {
+        uVar2 = (**(code **)(*(int *)(*(int *)(param_1 + 0x3c) + param_2 * 0x14) + 0xc))();
+        return uVar2;
+      }
+    }
+    else if (iVar1 == 2) {
+      if (param_2 < *(int *)(param_1 + 0x10)) {
+        uVar2 = (**(code **)(*(int *)(*(int *)(param_1 + 0x3c) + param_2 * 0x28) + 0xc))();
+        return uVar2;
+      }
+    }
+    else if (param_2 < *(int *)(param_1 + 0x10)) {
+      uVar2 = (**(code **)(*(int *)(*(int *)(param_1 + 0x3c) + param_2 * 0xc) + 0xc))();
+      return uVar2;
+    }
+  }
+  return 0;
+}
+
+
+
+FLAT OFFSET 0x1217dc FUNCTION 001217b4 FUN_001217b4
+ENTRY REFERENCES: 0012280c, 00122c6c
+
+undefined4 FUN_001217b4(char *param_1,int param_2)
+
+{
+  int iVar1;
+  undefined4 uVar2;
+  
+  if (*param_1 != '\0') {
+    iVar1 = FUN_001213dc();
+    if (iVar1 == 1) {
+      if (param_2 < *(int *)(param_1 + 0x10)) {
+        uVar2 = (**(code **)(*(int *)(*(int *)(param_1 + 0x3c) + param_2 * 0x14) + 0xc))();
+        return uVar2;
+      }
+    }
+    else if (iVar1 == 2) {
+      if (param_2 < *(int *)(param_1 + 0x10)) {
+        uVar2 = (**(code **)(*(int *)(*(int *)(param_1 + 0x3c) + param_2 * 0x28) + 0xc))();
+        return uVar2;
+      }
+    }
+    else if (param_2 < *(int *)(param_1 + 0x10)) {
+      uVar2 = (**(code **)(*(int *)(*(int *)(param_1 + 0x3c) + param_2 * 0xc) + 0xc))();
+      return uVar2;
+    }
+  }
+  return 0;
+}
+

@@ -157,7 +157,7 @@ def read_fighter(base: int, y_off: int, block: Optional[bytes] = None):
         f072 = rd8(base + FLAG_072)
 
     # --- Attack IDs (left untouched for now) ---
-    attA, attB = read_attack_ids(base)
+    attA, attB = read_attack_ids(base, block=block)
 
     # --- Wire windows ---
     wires_hp = _collect_wire_bytes(base, HEALTH_WIRE_OFFSETS, block)

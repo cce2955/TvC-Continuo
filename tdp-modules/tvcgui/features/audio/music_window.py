@@ -236,6 +236,17 @@ def _show_window(root):
     _picklist(stage_end_group, stage_end_mode,
               [('Repeat until next match', 'match'), ('Next song', 'playlist')]).pack(
                   anchor='w', pady=(6, 0))
+    from tvcgui.features.native_tournament import controller as native_hud
+    popup = tk.BooleanVar(value=native_hud.snapshot()[0]['music_popup'])
+    popup_card = _card(playback)
+    popup_card.grid(row=5, column=0, columnspan=2, sticky='ew', pady=(6, 0))
+    tk.Checkbutton(popup_card, text='Show in-game song notification', variable=popup,
+                   command=lambda: native_hud.configure({'music_popup': popup.get()}),
+                   bg=PANEL, fg=TEXT, activebackground=PANEL, activeforeground=TEXT,
+                   selectcolor=PANEL3, font=FONT).pack(anchor='w')
+    _label(popup_card, 'Show the custom filename at match start and track changes.', color=MUTED).pack(anchor='w')
+    from tvcgui.features.native_tournament.window import open_editor
+    _button(popup_card, 'Edit in-game notification', lambda: open_editor('music')).pack(anchor='w', pady=(5, 0))
     fighter_card = _card(playback)
     fighter_card.grid(row=2, column=0, columnspan=2, sticky='ew', pady=(0, 6))
     fighter_order_group = tk.Frame(fighter_card, bg=PANEL)

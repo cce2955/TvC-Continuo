@@ -1403,6 +1403,30 @@ def legacy_main():
             signature.append((_slot, _cid, _profile_key, _table_sig))
         return tuple(sorted(signature))
 
+    def _normals_preview_signature(scan_rows) -> tuple:
+        """Track only display identity/data availability for the preview entrance.
+
+        Worker refreshes can return the same normals repeatedly. Those should
+        update any new data without replaying the panel's entrance animation.
+        """
+        by_slot = {}
+        for row in list(scan_rows or []):
+            if not isinstance(row, dict):
+                continue
+            slot = str(row.get("slot_label") or row.get("slot") or "")
+            if not slot:
+                continue
+            try:
+                cid = int(row.get("char_id") or row.get("id") or 0)
+            except (TypeError, ValueError):
+                cid = 0
+            name = str(row.get("char_name") or row.get("name") or "")
+            moves = row.get("timing_moves") or row.get("moves") or ()
+            by_slot[slot] = (cid, name, bool(moves))
+        return tuple((slot, *by_slot.get(slot, (0, "", False))) for slot in (
+            "P1-C1", "P1-C2", "P2-C1", "P2-C2"
+        ))
+
     last_adv_display = ""
     pending_hits     = []
     frame_idx        = 0
@@ -2048,6 +2072,10 @@ def legacy_main():
                     "use_svm": bool(_h.get("use_svm", False)),
                     "status": str(_h.get("status") or ""),
                     "holds": {k: dict(v) for k, v in dict(_h.get("holds") or {}).items()},
+                    "first_to_target": _h.get("first_to_target"),
+                    "first_to_winner": _h.get("first_to_winner"),
+                    "first_to_result": str(_h.get("first_to_result") or ""),
+                    "first_to_counts": dict(_h.get("first_to_counts") or {}),
                 }
         except Exception as e:
             hud_state = {"error": repr(e)}
@@ -2248,6 +2276,7 @@ def legacy_main():
         if scan_worker:
             res, ts = scan_worker.get_latest()
             if res is not None and ts > last_scan_time:
+                _preview_signature_before = _normals_preview_signature(last_scan_normals)
                 try:
                     _mode = scan_worker.last_mode() if hasattr(scan_worker, "last_mode") else "cache"
                 except Exception:
@@ -2369,14 +2398,27 @@ def legacy_main():
                             # dynamically scan until the matching live identity
                             # is actually visible.
                             if _fd_row_needs_dynamic_profile(_slot, res) and _mode == "workbench":
-                                print(f"[fd profile] no saved editable profile for {_slot}; running one background discovery pass")
+                                _missing_char_id = _current.get("char_id") if isinstance(_current, dict) else None
                                 try:
-                                    scan_worker.request(force_dynamic=True)
+                                    _missing_char_id = int(_missing_char_id or 0)
+                                except (TypeError, ValueError):
+                                    _missing_char_id = 0
+                                print(
+                                    f"[fd profile] no saved editable profile for {_slot}; "
+                                    f"running one background discovery pass for "
+                                    f"character { _missing_char_id if _missing_char_id else 'unknown' }",
+                                    flush=True,
+                                )
+                                try:
+                                    scan_worker.request(
+                                        force_dynamic=True,
+                                        dynamic_char_ids=((_missing_char_id,) if _missing_char_id else ()),
+                                    )
                                 except TypeError:
                                     scan_worker.request()
                             else:
                                 try:
-                                    scan_worker.request(workbench=True)
+                                    scan_worker.request(workbench=True, workbench_slot=_slot)
                                 except TypeError:
                                     scan_worker.request()
                         else:
@@ -2389,6 +2431,9 @@ def legacy_main():
                                 pass
                 else:
                     last_scan_normals = res
+                    _preview_signature_after = _normals_preview_signature(last_scan_normals)
+                    if _preview_signature_after != _preview_signature_before:
+                        scan_anim = {"start": now, "dur": SCAN_SLIDE_DURATION}
                     # Once a current compact preview confirms the clicked
                     # fighter/table, request the matching rich workbench row.
                     # This is the second half of the stale-slot guard.
@@ -2399,7 +2444,7 @@ def legacy_main():
                         if is_live_proven(_live):
                             fd_pending_window_targets[_slot] = _live
                             try:
-                                scan_worker.request(workbench=True)
+                                scan_worker.request(workbench=True, workbench_slot=_slot)
                             except TypeError:
                                 scan_worker.request()
                     # Prewarm one rich cache read after the first compact HUD
@@ -2426,7 +2471,6 @@ def legacy_main():
                 # selected above.
                 _sync_runtime_engine_profile_targets(res)
                 last_scan_time = ts
-                scan_anim = {"start": now, "dur": SCAN_SLIDE_DURATION}
 
         # CSV export observes every completed rich result through the worker's
         # dedicated queue.  A full profile scan can finish and then be replaced
@@ -2462,6 +2506,16 @@ def legacy_main():
         p2c1_base = next((b for n, t, b in resolved_slots if n == "P2-C1" and b), None)
         meter_p1 = read_meter(p1c1_base, teamtag="P1")
         meter_p2 = read_meter(p2c1_base, teamtag="P2")
+
+        # The three controller monitor bytes are a sparse view into one small
+        # MEM2 span. Sample that span once and share the values across P1 slot
+        # snapshots instead of issuing six one-byte cross-process reads.
+        input_addr_min = min(INPUT_MONITOR_ADDRS.values())
+        input_addr_max = max(INPUT_MONITOR_ADDRS.values())
+        if any(teamtag == "P1" and base for _slot, teamtag, base in resolved_slots):
+            input_monitor_blob = rbytes(input_addr_min, input_addr_max - input_addr_min + 1)
+        else:
+            input_monitor_blob = b""
 
         # Build snapshots
         snaps = {}
@@ -2588,8 +2642,12 @@ def legacy_main():
                 tmp_pool = u32be_from_block(blk, POOL32_OFF)
                 if tmp_hp   is not None: hp32   = tmp_hp
                 if tmp_pool is not None: pool32 = tmp_pool
-            if hp32   == 0: hp32   = rd32(base + HP32_OFF)   or 0
-            if pool32 == 0: pool32 = rd32(base + POOL32_OFF) or 0
+            # Zero is a valid live value (notably after KO). Only fall back to
+            # scalar reads when the bulk block did not contain the field.
+            if blk is None or len(blk) < HP32_OFF + 4:
+                hp32 = rd32(base + HP32_OFF) or 0
+            if blk is None or len(blk) < POOL32_OFF + 4:
+                pool32 = rd32(base + POOL32_OFF) or 0
 
             ready_local  = False
             red_amt      = max(0, int(pool32) - int(hp32))
@@ -2664,7 +2722,8 @@ def legacy_main():
             if teamtag == "P1":
                 inputs_struct = {}
                 for key, addr in INPUT_MONITOR_ADDRS.items():
-                    v = rd8(addr)
+                    offset = addr - input_addr_min
+                    v = input_monitor_blob[offset] if len(input_monitor_blob) > offset else rd8(addr)
                     inputs_struct[key] = 0 if v is None else v
                 snap["inputs"] = inputs_struct
             else:
@@ -3107,7 +3166,7 @@ def legacy_main():
         if tick_hud_editor_state is not None:
             _perf_section_start = time.perf_counter()
             try:
-                tick_hud_editor_state(now=now)
+                tick_hud_editor_state(now=now, snaps=snaps)
             except Exception as e:
                 if frame_idx % 60 == 0:
                     print(f"[hud editor] persistent tick failed: {e!r}")
@@ -3726,18 +3785,23 @@ def legacy_main():
 
         # Write data files for subprocesses. Mission state was already evaluated
         # and published on the fast path above.
+        _hud_payload_start = time.perf_counter()
         hud_mgr.write_data(
             render_snap_by_slot,
             last_scan_normals,
             mission_mgr,
             punish_overlay=punish_trainer_overlay_payload(punish_trainer_state, time.monotonic()),
             timing_payload=TIMING_ENGINE.overlay_payload(),
+            first_to_payload=(get_hud_editor_runtime_state() if get_hud_editor_runtime_state is not None else {}),
         )
+        _hud_payload_ms = (time.perf_counter() - _hud_payload_start) * 1000.0
         hud_mgr.check_proc()
 
         _draw_workspace_end = time.perf_counter()
         status_parts = []
+        _connection_start = time.perf_counter()
         _connection = dolphin_platform.connection_info()
+        _connection_ms = (time.perf_counter() - _connection_start) * 1000.0
         _candidates = _connection["candidates"]
         if not _connection["hooked"]:
             status_parts.append("Dolphin: waiting")
@@ -4206,7 +4270,13 @@ def legacy_main():
 
             elif dock.overseer_btn_rect.collidepoint(mx, my):
                 if open_overseer_window is not None:
-                    open_overseer_window(_overseer_state_snapshot, _overseer_safe_restore, _overseer_hard_reset, _overseer_dump_state)
+                    open_overseer_window(
+                        _overseer_state_snapshot,
+                        _overseer_safe_restore,
+                        _overseer_hard_reset,
+                        _overseer_dump_state,
+                        focus_dolphin_cb=dolphin_platform.focus_process_window,
+                    )
                 else:
                     print("[tool state] window unavailable")
                 mouse_clicked_pos = None
@@ -4459,7 +4529,7 @@ def legacy_main():
                         fd_pending_window_targets[slot_label] = _binding
                         try:
                             if is_live_proven(_binding):
-                                scan_worker.request(workbench=True)
+                                scan_worker.request(workbench=True, workbench_slot=slot_label)
                             else:
                                 # The HUD changed before the compact scan did.
                                 # Ask for fresh identity first; do not reopen a
@@ -4833,6 +4903,8 @@ def legacy_main():
             "draw_status": (_draw_status_end - _draw_workspace_end) * 1000.0,
             "draw_flip": (_frame_draw_end - _draw_status_end) * 1000.0,
             "post_draw": (_frame_work_end - _frame_draw_end) * 1000.0,
+            "hud_payload": _hud_payload_ms,
+            "connection_scan": _connection_ms,
             "frame": (_frame_work_end - _frame_perf_start) * 1000.0,
         }
         if _gui_sections["frame"] > gui_perf_max_ms["frame"]:
@@ -4845,7 +4917,8 @@ def legacy_main():
                     "draw={draw:.1f} "
                     "[bg={draw_background:.1f} dock={draw_dock:.1f} "
                     "cards={draw_cards:.1f} workspace={draw_workspace:.1f} "
-                    "status={draw_status:.1f} flip={draw_flip:.1f}] "
+                    "status={draw_status:.1f} flip={draw_flip:.1f} "
+                    "hud_data={hud_payload:.1f} process_scan={connection_scan:.1f}] "
                     "post={post_draw:.1f}".format(**gui_perf_max_ms),
                     flush=True,
                 )
@@ -4944,6 +5017,14 @@ def legacy_main():
         set_emulated_write_quarantine(False)
     except Exception:
         pass
+    try:
+        # Restore the native AX BGM routes while Dolphin is still attached
+        # and before pygame teardown. The atexit fallback is too late for a
+        # reliable guest-memory write on some shutdown paths.
+        from tvcgui.features.audio.music_player import controller as music_controller
+        music_controller.shutdown()
+    except Exception as _music_shutdown_error:
+        print(f"[music] shutdown restore failed: {_music_shutdown_error!r}", flush=True)
     pygame.quit()
 
 

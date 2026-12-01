@@ -1,0 +1,78 @@
+FLAT OFFSET 0x18c4d0 FUNCTION 0018c4c8 FUN_0018c4c8
+ENTRY REFERENCES: 0005f6a4, 0011ec08
+
+/* WARNING: Globals starting with '_' overlap smaller symbols at the same address */
+
+void FUN_0018c4c8(void)
+
+{
+  int unaff_r13;
+  int iVar1;
+  undefined1 *puVar2;
+  
+  if (*(short *)(unaff_r13 + -0x64c8) != 0) {
+    FUN_0018c87c();
+    FUN_001f7d4c(&DAT_8048c358,7);
+    _DAT_8048c37e = 0;
+    puVar2 = &DAT_8048c398;
+    _DAT_8048c37c = 0;
+    for (iVar1 = 0; iVar1 < *(short *)(unaff_r13 + -0x64c8); iVar1 = iVar1 + 1) {
+      if (*(short *)(puVar2 + 2) != 0) {
+        _DAT_8048c37c = *(undefined2 *)(puVar2 + 4);
+        _DAT_8048c37e = *(undefined2 *)(puVar2 + 6);
+        _DAT_8048c380 = *(undefined2 *)(puVar2 + 8);
+        _DAT_8048c382 = *(undefined2 *)(puVar2 + 10);
+      }
+      _DAT_8048c384 = *(undefined4 *)(puVar2 + 0x14);
+      _DAT_8048c388 = *(undefined4 *)(puVar2 + 0x18);
+      DAT_8048c379 = *puVar2;
+      DAT_8048c37b = puVar2[1];
+      _DAT_8048c38c = *(undefined4 *)(puVar2 + 0xc);
+      _DAT_8048c390 = *(undefined4 *)(puVar2 + 0x10);
+      FUN_0018ca78(*(undefined4 *)(puVar2 + 0x1c));
+      puVar2 = puVar2 + 0x20;
+    }
+  }
+  return;
+}
+
+
+
+FLAT OFFSET 0x18c508 FUNCTION 0018c4c8 FUN_0018c4c8
+ENTRY REFERENCES: 0005f6a4, 0011ec08
+
+/* WARNING: Globals starting with '_' overlap smaller symbols at the same address */
+
+void FUN_0018c4c8(void)
+
+{
+  int unaff_r13;
+  int iVar1;
+  undefined1 *puVar2;
+  
+  if (*(short *)(unaff_r13 + -0x64c8) != 0) {
+    FUN_0018c87c();
+    FUN_001f7d4c(&DAT_8048c358,7);
+    _DAT_8048c37e = 0;
+    puVar2 = &DAT_8048c398;
+    _DAT_8048c37c = 0;
+    for (iVar1 = 0; iVar1 < *(short *)(unaff_r13 + -0x64c8); iVar1 = iVar1 + 1) {
+      if (*(short *)(puVar2 + 2) != 0) {
+        _DAT_8048c37c = *(undefined2 *)(puVar2 + 4);
+        _DAT_8048c37e = *(undefined2 *)(puVar2 + 6);
+        _DAT_8048c380 = *(undefined2 *)(puVar2 + 8);
+        _DAT_8048c382 = *(undefined2 *)(puVar2 + 10);
+      }
+      _DAT_8048c384 = *(undefined4 *)(puVar2 + 0x14);
+      _DAT_8048c388 = *(undefined4 *)(puVar2 + 0x18);
+      DAT_8048c379 = *puVar2;
+      DAT_8048c37b = puVar2[1];
+      _DAT_8048c38c = *(undefined4 *)(puVar2 + 0xc);
+      _DAT_8048c390 = *(undefined4 *)(puVar2 + 0x10);
+      FUN_0018ca78(*(undefined4 *)(puVar2 + 0x1c));
+      puVar2 = puVar2 + 0x20;
+    }
+  }
+  return;
+}
+

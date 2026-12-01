@@ -1,0 +1,74 @@
+WII RUNTIME 0x80073244 -> DOL FILE OFFSET 0x0005d724
+QUERY 0x5d724 FUNCTION 0005d6a0 FUN_0005d6a0
+ENTRY REFERENCES: 0005d864, 0005db04
+
+void FUN_0005d6a0(int param_1)
+
+{
+  undefined1 *puVar1;
+  int unaff_r13;
+  int iVar2;
+  
+  param_1 = param_1 * 4;
+  puVar1 = (undefined1 *)(unaff_r13 + -0x6ae8 + param_1);
+  *(undefined4 *)(unaff_r13 + -0x6b18 + param_1) = 0;
+  if ((byte)(*(char *)(param_1 + unaff_r13 + -0x6ae8) + 0x93U) < 2) {
+    *puVar1 = 0x20;
+  }
+  if ((byte)(puVar1[1] + 0x93) < 2) {
+    puVar1[1] = 0x20;
+  }
+  if ((byte)(puVar1[2] + 0x93) < 2) {
+    puVar1[2] = 0x20;
+  }
+  iVar2 = unaff_r13 + -0x6ae8 + param_1;
+  FUN_0005d594(iVar2);
+  FUN_0004d864(iVar2);
+  *(undefined4 *)(unaff_r13 + -0x6b00 + param_1) = 3;
+  return;
+}
+
+
+
+WII RUNTIME 0x80072eb4 -> DOL FILE OFFSET 0x0005d394
+QUERY 0x5d394 FUNCTION 0005d36c HitShape_HandleBoxType
+ENTRY REFERENCES: 0005cc80
+
+void HitShape_HandleBoxType(int param_1,int param_2,int param_3,uint *param_4)
+
+{
+  int unaff_r2;
+  int iVar1;
+  undefined1 auStack_28 [12];
+  undefined1 auStack_1c [12];
+  
+  iVar1 = FUN_0005d360(param_4);
+  if (iVar1 != 0) {
+    if ((*param_4 & 4) == 0) {
+      thunk_FUN_00004770(auStack_1c,param_4[1],param_4 + 2);
+      thunk_FUN_00004770(auStack_28,param_4[1],param_4 + 5);
+      if (param_1 != 0) {
+        thunk_FUN_00011da0((double)*(float *)(unaff_r2 + -0x70ec),param_1,auStack_1c,auStack_28);
+      }
+      if (param_2 != 0) {
+        FUN_000046f4(param_2,auStack_1c);
+      }
+      if (param_3 != 0) {
+        FUN_000046f4(param_3,auStack_28);
+      }
+    }
+    else {
+      if (param_2 != 0) {
+        FUN_000046f4(param_2,param_4 + 2);
+      }
+      if (param_3 != 0) {
+        FUN_000046f4(param_3,param_4 + 5);
+      }
+      if (param_1 != 0) {
+        thunk_FUN_00011da0((double)*(float *)(unaff_r2 + -0x70ec),param_1,param_4 + 2,param_4 + 5);
+      }
+    }
+  }
+  return;
+}
+

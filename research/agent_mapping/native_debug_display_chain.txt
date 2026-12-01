@@ -1,0 +1,59 @@
+FLAT OFFSET 0x1064b0 FUNCTION 001064b0 FUN_001064b0
+ENTRY REFERENCES: 0010886c, 001088ac, 001086f0, 00108700, 00108710, 00108720, 00108730, 00108740, 00108750, 00108760, 00108770, 0010d3e8, 001087d0, 00108914, 0010899c, 00108950, 001088e8, 00108540, 00108558, 0010856c, 00108580, 00108594, 001085f0, 00108608, 0010861c, 00108630, 00108644, 0010d340, 0010d498, 0010d548, 00106a68, 0010846c, 00108474, 00108494, 001084a4, 001084c4, 001084d4, 001084f4, 0010868c, 0010882c, 0010d270
+
+undefined4 FUN_001064b0(void)
+
+{
+  return 0x80428ac8;
+}
+
+
+
+FLAT OFFSET 0x1077f8 FUNCTION 001077f8 FUN_001077f8
+ENTRY REFERENCES: 001087e0
+
+/* WARNING: Globals starting with '_' overlap smaller symbols at the same address */
+
+void FUN_001077f8(void)
+
+{
+  FUN_001078bc();
+  return;
+}
+
+
+
+FLAT OFFSET 0x10b898 FUNCTION 0010b898 FUN_0010b898
+ENTRY REFERENCES: 00106144, 0010c290
+
+void FUN_0010b898(int param_1,int param_2,undefined4 param_3,undefined4 param_4)
+
+{
+  char *pcVar1;
+  int iVar2;
+  undefined1 auStack_38 [40];
+  
+  FUN_00109ae0(auStack_38,param_1 + param_2 * 0x28 + 0x48);
+  pcVar1 = (char *)FUN_00109ab4(auStack_38,param_3);
+  if (pcVar1 != (char *)0x0) {
+    iVar2 = 0;
+    if (((*pcVar1 != '\x01') && (*pcVar1 != '\x06')) ||
+       (iVar2 = FUN_00109abc(auStack_38,pcVar1[5]), iVar2 != 0)) {
+      FUN_0010ba1c(param_1,auStack_38,pcVar1,param_2,iVar2,param_4);
+      FUN_0010b970(param_1,auStack_38,pcVar1,param_2,param_4);
+    }
+  }
+  return;
+}
+
+
+
+FLAT OFFSET 0x10628c FUNCTION 0010628c FUN_0010628c
+ENTRY REFERENCES: 00105fac, 00105fec, 00106134, 0010d3e0, 00106180, 0010602c, 001061e8, 00105f64, 0010608c, 001060a4, 001060b8, 001060cc, 001060e0, 00105ea4, 00105ec4, 00105ed4, 00105ef4, 00105f04, 00105f24, 0010d338, 0010d490, 0010d540, 001061ac, 00106234, 0010d264, 00109c88
+
+undefined4 FUN_0010628c(void)
+
+{
+  return 0x8042b158;
+}
+

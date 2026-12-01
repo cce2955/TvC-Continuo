@@ -1,0 +1,51 @@
+WII RUNTIME 0x800730bc -> DOL FILE OFFSET 0x0005d59c
+QUERY 0x5d59c FUNCTION 0005d594 FUN_0005d594
+ENTRY REFERENCES: 0005d724
+
+void FUN_0005d594(char *param_1)
+
+{
+  undefined4 *puVar1;
+  bool bVar2;
+  undefined4 uVar3;
+  char cVar4;
+  undefined4 *puVar5;
+  undefined4 *puVar6;
+  int *piVar7;
+  int iVar8;
+  undefined4 uStack_19c;
+  int local_198 [99];
+  
+  puVar6 = &uStack_19c;
+  bVar2 = false;
+  puVar5 = (undefined4 *)0x8034f0e4;
+  iVar8 = 0x30;
+  do {
+    puVar1 = puVar5 + 1;
+    puVar5 = puVar5 + 2;
+    uVar3 = *puVar5;
+    puVar6[1] = *puVar1;
+    puVar6 = puVar6 + 2;
+    *puVar6 = uVar3;
+    iVar8 = iVar8 + -1;
+  } while (iVar8 != 0);
+  for (piVar7 = local_198; *piVar7 != 0x27; piVar7 = piVar7 + 3) {
+    cVar4 = FUN_0005d584();
+    if (((*param_1 == cVar4) && (cVar4 = FUN_0005d584(piVar7[1]), param_1[1] == cVar4)) &&
+       (cVar4 = FUN_0005d584(piVar7[2]), param_1[2] == cVar4)) {
+      bVar2 = true;
+    }
+  }
+  if (bVar2) {
+    cVar4 = FUN_0005d584(2);
+    *param_1 = cVar4;
+    cVar4 = FUN_0005d584(0);
+    param_1[1] = cVar4;
+    cVar4 = FUN_0005d584(0xf);
+    param_1[2] = cVar4;
+    cVar4 = FUN_0005d584(0x25);
+    param_1[3] = cVar4;
+  }
+  return;
+}
+

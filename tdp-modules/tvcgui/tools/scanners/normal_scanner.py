@@ -5120,7 +5120,11 @@ def _apply_runtime_stun_overlay(moves: List[Dict[str, Any]], char_id: Optional[i
 # MAIN SCAN
 # ============================================================
 
-def load_workbench_from_snapshot(snapshot: Sequence[Dict[str, Any]] | None) -> Optional[List[Dict[str, Any]]]:
+def load_workbench_from_snapshot(
+    snapshot: Sequence[Dict[str, Any]] | None,
+    *,
+    target_slot: str | None = None,
+) -> Optional[List[Dict[str, Any]]]:
     """Load full saved workbench profiles from a fresh compact scanner snapshot.
 
     This path performs no Dolphin reads.  The always-on compact scanner already
@@ -5133,6 +5137,7 @@ def load_workbench_from_snapshot(snapshot: Sequence[Dict[str, Any]] | None) -> O
         return None
 
     result: List[Dict[str, Any]] = []
+    wanted_slot = str(target_slot or "")
     loaded_any = False
     for index in range(4):
         src = snapshot[index] if index < len(snapshot) and isinstance(snapshot[index], dict) else {}
@@ -5153,6 +5158,13 @@ def load_workbench_from_snapshot(snapshot: Sequence[Dict[str, Any]] | None) -> O
             "profile_table_signature": table_signature,
         }
         result.append(base_row)
+
+        # The Frame Data button opens one fighter. Loading the other three
+        # full profiles adds disk parsing and GIL pressure without helping the
+        # requested editor. Callers that need a roster-wide workbench omit the
+        # target.
+        if wanted_slot and slot_label != wanted_slot:
+            continue
 
         if not char_name or not chr_tbl_abs or not table_signature:
             continue
@@ -5231,6 +5243,7 @@ def scan_once(
     cache_only: bool = False,
     preview_only: bool = False,
     dynamic_char_ids: Optional[Sequence[int]] = None,
+    workbench_slot: Optional[str] = None,
 ):
     hook()
 
@@ -5239,6 +5252,7 @@ def scan_once(
     # compact preview cache.  Manual full scans pass no targets and retain the
     # existing all-slots behavior.
     dynamic_targets = {int(v) for v in (dynamic_char_ids or ()) if str(v).strip()}
+    wanted_workbench_slot = str(workbench_slot or "")
 
     result: List[Dict[str, Any]] = []
     for _ in range(4):
@@ -5280,6 +5294,25 @@ def scan_once(
         tbl_move_addrs = [addr for _, addr in tbl_move_entries]
 
         table_signature = _profile_table_signature(tbl_move_addrs, chr_tbl_abs)
+
+        # A slot-specific Frame Data request still validates the live slot
+        # and table identity, but does not parse three unrelated character
+        # profiles. Keep their identity metadata in the result for callers.
+        if cache_only and not preview_only and wanted_workbench_slot and slot_label != wanted_workbench_slot:
+            result[slot_idx] = {
+                "slot_label": slot_label,
+                "char_name": cname,
+                "char_id": cid,
+                "fighter_base_abs": fighter_base_abs,
+                "moves": [],
+                "chr_tbl_abs": chr_tbl_abs,
+                "tbl_move_count": len(tbl_move_addrs),
+                "profile_table_signature": table_signature,
+                "profile_fast_path": False,
+                "profile_slot_skipped": True,
+                "profile_key": _profile_key(cid, cname),
+            }
+            continue
 
         # A targeted full bootstrap must not dynamically rescan teammates that
         # already have compact previews.  They remain cache-only for this pass.

@@ -1,0 +1,43 @@
+WII RUNTIME 0x80137BEC -> DOL FILE OFFSET 0x001220cc
+QUERY 0x1220cc FUNCTION 001220cc FUN_001220cc
+ENTRY REFERENCES: 001220b4
+
+undefined4 FUN_001220cc(int param_1,undefined4 param_2,undefined4 param_3)
+
+{
+  undefined4 uVar1;
+  
+  if (*(int *)(param_1 + 0x434) == 0) {
+    return 0;
+  }
+  *(undefined4 *)(param_1 + 0x438) = 0;
+  uVar1 = FUN_0012257c(param_1,0,param_2,param_3,1);
+  return uVar1;
+}
+
+
+
+WII RUNTIME 0x80135B68 -> DOL FILE OFFSET 0x00120048
+QUERY 0x120048 FUNCTION 00120048 FUN_00120048
+ENTRY REFERENCES: 00120010, 001200e0, 00122314
+
+void FUN_00120048(int param_1,undefined4 param_2)
+
+{
+  *(undefined4 *)(param_1 + 0x42c) = param_2;
+  return;
+}
+
+
+
+WII RUNTIME 0x80135B70 -> DOL FILE OFFSET 0x00120050
+QUERY 0x120050 FUNCTION 00120050 FUN_00120050
+ENTRY REFERENCES: 0012001c, 001200ec, 00120664, 001206cc
+
+void FUN_00120050(int param_1,undefined4 param_2)
+
+{
+  *(undefined4 *)(param_1 + 0x430) = param_2;
+  return;
+}
+

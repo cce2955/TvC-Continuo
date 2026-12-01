@@ -1,0 +1,38 @@
+WII RUNTIME 0x80063384 -> DOL FILE OFFSET 0x0004d864
+QUERY 0x4d864 FUNCTION 0004d864 FUN_0004d864
+ENTRY REFERENCES: 0005d72c
+
+/* WARNING: Globals starting with '_' overlap smaller symbols at the same address */
+
+void FUN_0004d864(undefined4 param_1)
+
+{
+  int iVar1;
+  
+  if (_DAT_803efb08 < 2) {
+    iVar1 = FUN_0004d508(_DAT_803efb14,0,0x803ef200);
+    if (iVar1 != 999) {
+      FUN_0004d7ec(0x803ef200,iVar1);
+      FUN_0004d49c(0x803ef200,iVar1,param_1);
+    }
+    iVar1 = FUN_0004d508(_DAT_803efb1c,1,0x803ef430);
+    if (iVar1 != 999) {
+      FUN_0004d7ec(0x803ef430,iVar1);
+      FUN_0004d49c(0x803ef430,iVar1,param_1);
+    }
+  }
+  else if (_DAT_803efb08 == 6) {
+    iVar1 = FUN_0004d508(_DAT_803efb18,2,0x803ef890);
+    if (iVar1 != 999) {
+      FUN_0004d7ec(0x803ef890,iVar1);
+      FUN_0004d49c(0x803ef890,iVar1,param_1);
+    }
+  }
+  else if ((_DAT_803efb08 == 5) && (iVar1 = FUN_0004d508(_DAT_803efb20,3,0x803ef660), iVar1 != 999))
+  {
+    FUN_0004d7ec(0x803ef660,iVar1);
+    FUN_0004d49c(0x803ef660,iVar1,param_1);
+  }
+  return;
+}
+

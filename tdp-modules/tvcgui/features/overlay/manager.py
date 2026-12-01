@@ -445,6 +445,14 @@ class HudOverlayManager:
         # changes cannot reuse another fighter's timing for the same action ID.
         self._realtime_fd_timing_by_slot: dict[str, dict] = {}
         self._realtime_fd_family_session_by_slot: dict[str, dict] = {}
+        # The GUI reuses the same scan result for hundreds of frames. Building
+        # the realtime timing table from every move on every frame was
+        # needlessly quadratic in practice; rebuild it only when a new scan
+        # snapshot is published.
+        self._fd_timing_scan_source = None
+        self._scan_rows_by_slot: dict[str, dict] = {}
+        self._scan_moves_by_slot_action: dict[str, dict[int, dict]] = {}
+        self._native_definition_by_slot: dict[str, tuple[tuple[int, int, int], float, dict]] = {}
 
         # Attacker move identity is cached only as optional contact metadata.
         # The 240 Hz victim HP edge mints the HS event from the victim's own
@@ -489,9 +497,45 @@ class HudOverlayManager:
 
     def _refresh_realtime_fd_timing(self, last_scan_normals) -> None:
         """Publish the current scanner timing index to the realtime lane."""
-        updates = _frame_data_timing_cache_from_scan(last_scan_normals)
-        if not updates:
+        if last_scan_normals is self._fd_timing_scan_source:
             return
+        updates = _frame_data_timing_cache_from_scan(last_scan_normals)
+        rows_by_slot: dict[str, dict] = {}
+        moves_by_slot_action: dict[str, dict[int, dict]] = {}
+        for slot_data in (last_scan_normals or ()):
+            if not isinstance(slot_data, dict):
+                continue
+            slot = str(slot_data.get("slot_label") or "")
+            if not slot:
+                continue
+            rows_by_slot[slot] = slot_data
+            action_map: dict[int, dict] = {}
+            for move in (slot_data.get("moves") or ()):
+                if not isinstance(move, dict):
+                    continue
+                try:
+                    action_id = int(move.get("id") or 0)
+                except (TypeError, ValueError):
+                    continue
+                current = action_map.get(action_id)
+                if current is None or _attack_property_move_quality(move) > _attack_property_move_quality(current):
+                    action_map[action_id] = move
+            moves_by_slot_action[slot] = action_map
+        self._fd_timing_scan_source = last_scan_normals
+        self._scan_rows_by_slot = rows_by_slot
+        self._scan_moves_by_slot_action = moves_by_slot_action
+        if not updates:
+            # Publish empty rows too, so a roster transition clears stale data.
+            updates = {
+                str(row.get("slot_label")): {
+                    "slot": str(row.get("slot_label")),
+                    "char_id": int(row.get("char_id") or 0),
+                    "char_name": str(row.get("char_name") or ""),
+                    "actions": {}, "variants": {},
+                }
+                for row in (last_scan_normals or ())
+                if isinstance(row, dict) and row.get("slot_label")
+            }
         with self._input_bridge_condition:
             for slot, entry in updates.items():
                 # An explicit row with zero moves is still meaningful: it
@@ -1305,6 +1349,7 @@ class HudOverlayManager:
         mission_mgr: "MissionManager",
         punish_overlay: dict | None = None,
         timing_payload: dict | None = None,
+        first_to_payload: dict | None = None,
     ) -> None:
         """
         Build and write hud_overlay_data.json from the current frame's
@@ -1366,45 +1411,40 @@ class HudOverlayManager:
             input_pressed = int(input_packet.get("pressed", 0) or 0) & 0xFFFF
             input_released = int(input_packet.get("released", 0) or 0) & 0xFFFF
 
-            slot_tree_row = None
-            if last_scan_normals and cur_anim is not None:
-                for slot_data in last_scan_normals:
-                    if slot_data.get("slot_label") == slot_label:
-                        slot_tree_row = slot_data
-                        candidates = [
-                            mv for mv in slot_data.get("moves", [])
-                            if isinstance(mv, dict) and mv.get("id") == cur_anim
-                        ]
-                        if candidates:
-                            matched_move = max(candidates, key=_attack_property_move_quality)
-                            startup = matched_move.get("startup")
-                            active_start = matched_move.get("active_start")
-                            active_end = matched_move.get("active_end")
-                            recovery = matched_move.get("runtime_observed_recovery")
-                            if recovery is None:
-                                recovery = matched_move.get("recovery")
+            slot_tree_row = getattr(self, "_scan_rows_by_slot", {}).get(slot_label)
+            if slot_tree_row is not None and cur_anim is not None:
+                try:
+                    action_key = int(cur_anim)
+                except (TypeError, ValueError):
+                    action_key = -1
+                matched_move = getattr(self, "_scan_moves_by_slot_action", {}).get(slot_label, {}).get(action_key)
+                if matched_move is not None:
+                    startup = matched_move.get("startup")
+                    active_start = matched_move.get("active_start")
+                    active_end = matched_move.get("active_end")
+                    recovery = matched_move.get("runtime_observed_recovery")
+                    if recovery is None:
+                        recovery = matched_move.get("recovery")
 
-                            # Preserve every authored/observed active segment so the
-                            # HUD bar follows one complete move instead of a single
-                            # hitbox radius.  The primary window is always first.
-                            def _append_window(start, end):
-                                try:
-                                    start_i = int(start)
-                                    end_i = int(end)
-                                except (TypeError, ValueError):
-                                    return
-                                if start_i < 0 or end_i < start_i:
-                                    return
-                                pair = [start_i, end_i]
-                                if pair not in active_windows:
-                                    active_windows.append(pair)
+                    # Preserve every authored/observed active segment so the
+                    # HUD bar follows one complete move instead of one sphere.
+                    def _append_window(start, end):
+                        try:
+                            start_i = int(start)
+                            end_i = int(end)
+                        except (TypeError, ValueError):
+                            return
+                        if start_i < 0 or end_i < start_i:
+                            return
+                        pair = [start_i, end_i]
+                        if pair not in active_windows:
+                            active_windows.append(pair)
 
-                            _append_window(active_start, active_end)
-                            for segment in (matched_move.get("hit_segments") or []):
-                                if isinstance(segment, dict):
-                                    _append_window(segment.get("active_start"), segment.get("active_end"))
-                            active_windows.sort(key=lambda pair: (pair[0], pair[1]))
-                        break
+                    _append_window(active_start, active_end)
+                    for segment in (matched_move.get("hit_segments") or ()):
+                        if isinstance(segment, dict):
+                            _append_window(segment.get("active_start"), segment.get("active_end"))
+                    active_windows.sort(key=lambda pair: (pair[0], pair[1]))
 
             # Cache move identity as optional metadata for the realtime contact
             # event. The duration itself comes from the victim's native clocks.
@@ -1428,15 +1468,36 @@ class HudOverlayManager:
                     tree_root = int((slot_tree_row or {}).get("chr_tbl_abs") or 0)
                 except Exception:
                     tree_root = 0
-                native_definition = resolve_live_attack_definition(
+                native_key = (
                     int(snap.get("base") or 0),
                     int(cur_anim),
-                    chr_tbl_abs=tree_root or None,
+                    tree_root,
                 )
+                native_cache = getattr(self, "_native_definition_by_slot", None)
+                if native_cache is None:
+                    native_cache = {}
+                    self._native_definition_by_slot = native_cache
+                cached_native = native_cache.get(slot_label)
+                now_mono = time.monotonic()
+                if (cached_native is not None
+                        and cached_native[0] == native_key
+                        and now_mono - cached_native[1] < 0.25):
+                    native_definition = cached_native[2]
+                else:
+                    native_definition = resolve_live_attack_definition(
+                        native_key[0],
+                        native_key[1],
+                        chr_tbl_abs=tree_root or None,
+                    )
+                    native_cache[slot_label] = (
+                        native_key, now_mono, dict(native_definition or {})
+                    )
                 if native_definition.get("status") == "OK":
                     attack_property = native_definition.get("property_a")
                     attack_property_b = native_definition.get("property_b")
                     attack_property_label = _overlay_attack_property_label(attack_property)
+            else:
+                getattr(self, "_native_definition_by_slot", {}).pop(slot_label, None)
 
             partner_slot = mission_var.get("partner_slot")
 
@@ -1668,6 +1729,16 @@ class HudOverlayManager:
         annotate_hitstun_scaling_payload(payload, render_snap_by_slot)
         payload["_punish_trainer"] = dict(punish_overlay or {})
         payload["_timing_engine"] = dict(timing_payload or {})
+        first_to = dict(first_to_payload or {})
+        first_to_payload_out = {
+            "target": first_to.get("first_to_target"),
+            "winner": first_to.get("first_to_winner"),
+            "result": str(first_to.get("first_to_result") or ""),
+            "counts": dict(first_to.get("first_to_counts") or {}),
+        }
+        if isinstance(first_to.get("held_counters"), dict):
+            first_to_payload_out["held_counters"] = dict(first_to["held_counters"])
+        payload["_first_to"] = first_to_payload_out
 
         self._queue_payload(payload)
 

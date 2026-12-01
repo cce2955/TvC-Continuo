@@ -1,0 +1,55 @@
+WII RUNTIME 0x80135484 -> DOL FILE OFFSET 0x0011f964
+QUERY 0x11f964 FUNCTION 0011f964 FUN_0011f964
+ENTRY REFERENCES: 0011ff6c, 001209e0, 00120a94, 00120e50, 001202d0, 0012031c, 00118f0c, 00120bc4, 00120bfc, 0011fa1c, 0011fb74, 0011fc50, 0011fd9c, 0011fe20, 00120c3c, 0011fefc, 0011fff0, 0012006c, 001200c0, 00120148, 001201a4, 00120218, 00120274, 0012037c, 001203e0, 00120478, 001204fc, 00120588
+
+undefined4 FUN_0011f964(void)
+
+{
+  return 0x8046222c;
+}
+
+
+
+WII RUNTIME 0x8012f868 -> DOL FILE OFFSET 0x00119d48
+QUERY 0x119d48 FUNCTION 00119d48 FUN_00119d48
+ENTRY REFERENCES: 0011ff84, 001202dc, 00120328, 00118f44, 0011fa28, 0011fb80, 0011fc60, 0011fe48, 00120c4c, 0011ff10, 0011fffc, 00120078, 001200cc, 00120154, 001201b0, 00120224, 00120280, 00120388, 00120484, 00120508, 00120594, 0012061c
+
+undefined4 FUN_00119d48(int param_1,int param_2)
+
+{
+  return *(undefined4 *)(param_1 + param_2 * 4 + 0x40);
+}
+
+
+
+WII RUNTIME 0x80135ff4 -> DOL FILE OFFSET 0x001204d4
+QUERY 0x1204d4 FUNCTION 001204d0 FUN_001204d0
+ENTRY REFERENCES: 
+
+void FUN_001204d0(undefined8 param_1,double param_2,double param_3,double param_4)
+
+{
+  undefined4 uVar1;
+  int iVar2;
+  double extraout_f1;
+  double dVar3;
+  float local_38;
+  float local_34;
+  float local_30;
+  float local_2c;
+  
+  uVar1 = FUN_00193304();
+  dVar3 = extraout_f1;
+  iVar2 = FUN_0011f964();
+  iVar2 = FUN_00119d48(iVar2 + 0x600,uVar1);
+  if (iVar2 != 0) {
+    local_38 = (float)dVar3;
+    local_34 = (float)param_2;
+    local_30 = (float)param_3;
+    local_2c = (float)param_4;
+    FUN_00120548(iVar2,&local_38);
+  }
+  FUN_00193350();
+  return;
+}
+

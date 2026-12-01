@@ -905,11 +905,12 @@ def connection_info() -> dict:
     if _IS_WINDOWS:
         try:
             import psutil
-            for process in psutil.process_iter(['pid', 'name', 'exe']):
+            for process in psutil.process_iter(['pid', 'name', 'exe', 'create_time']):
                 if str(process.info.get('name') or '').casefold() == DOLPHIN_EXE.casefold():
                     candidates.append({
                         'pid': int(process.info['pid']),
                         'path': str(process.info.get('exe') or ''),
+                        'create_time': float(process.info.get('create_time') or 0.0),
                     })
         except Exception:
             pass
@@ -926,6 +927,94 @@ def connection_info() -> dict:
     }
     _CONNECTION_CACHE_AT = now
     return dict(_CONNECTION_CACHE)
+
+
+def focus_process_window(pid: int, expected_create_time: float | None = None) -> dict:
+    """Bring a Dolphin process window forward without attaching or changing it.
+
+    The caller chooses a PID from ``connection_info``. This only restores and
+    focuses a visible top-level window owned by that process; it never closes
+    the process, starts a game, or changes the memory-engine target.
+    """
+    try:
+        target_pid = int(pid)
+        if target_pid <= 0:
+            raise ValueError('PID must be positive')
+    except Exception as exc:
+        return {'ok': False, 'pid': pid, 'reason': f'invalid PID: {exc}'}
+    if not _IS_WINDOWS:
+        return {'ok': False, 'pid': target_pid, 'reason': 'window focus is available only on Windows'}
+
+    try:
+        import psutil
+        process = psutil.Process(target_pid)
+        if process.name().casefold() != DOLPHIN_EXE.casefold():
+            return {'ok': False, 'pid': target_pid, 'reason': 'PID is no longer a Dolphin.exe process'}
+        if expected_create_time is not None and abs(process.create_time() - float(expected_create_time)) > 0.01:
+            return {'ok': False, 'pid': target_pid, 'reason': 'Dolphin process changed since the list was refreshed'}
+    except Exception as exc:
+        return {'ok': False, 'pid': target_pid, 'reason': f'could not verify process identity: {exc}'}
+
+    user32 = ctypes.WinDLL('user32', use_last_error=True)
+    enum_windows = user32.EnumWindows
+    enum_windows.argtypes = (ctypes.WINFUNCTYPE(ctypes.c_bool, wintypes.HWND, wintypes.LPARAM), wintypes.LPARAM)
+    enum_windows.restype = ctypes.c_bool
+    get_window_pid = user32.GetWindowThreadProcessId
+    get_window_pid.argtypes = (wintypes.HWND, ctypes.POINTER(wintypes.DWORD))
+    get_window_pid.restype = wintypes.DWORD
+    is_visible = user32.IsWindowVisible
+    is_visible.argtypes = (wintypes.HWND,)
+    is_visible.restype = ctypes.c_bool
+    get_text_length = user32.GetWindowTextLengthW
+    get_text_length.argtypes = (wintypes.HWND,)
+    get_text_length.restype = ctypes.c_int
+    get_text = user32.GetWindowTextW
+    get_text.argtypes = (wintypes.HWND, wintypes.LPWSTR, ctypes.c_int)
+    get_text.restype = ctypes.c_int
+    show_window = user32.ShowWindow
+    show_window.argtypes = (wintypes.HWND, ctypes.c_int)
+    show_window.restype = ctypes.c_bool
+    set_foreground = user32.SetForegroundWindow
+    set_foreground.argtypes = (wintypes.HWND,)
+    set_foreground.restype = ctypes.c_bool
+    get_foreground = user32.GetForegroundWindow
+    get_foreground.argtypes = ()
+    get_foreground.restype = wintypes.HWND
+
+    windows = []
+    callback_type = ctypes.WINFUNCTYPE(ctypes.c_bool, wintypes.HWND, wintypes.LPARAM)
+
+    def collect(hwnd, _lparam):
+        if not is_visible(hwnd):
+            return True
+        owner_pid = wintypes.DWORD()
+        get_window_pid(hwnd, ctypes.byref(owner_pid))
+        if int(owner_pid.value) != target_pid:
+            return True
+        length = max(0, int(get_text_length(hwnd)))
+        title_buffer = ctypes.create_unicode_buffer(length + 1)
+        get_text(hwnd, title_buffer, len(title_buffer))
+        windows.append((hwnd, title_buffer.value))
+        return True
+
+    callback = callback_type(collect)
+    if not enum_windows(callback, 0):
+        error = ctypes.get_last_error()
+        return {'ok': False, 'pid': target_pid, 'reason': f'window enumeration failed ({error})'}
+    if not windows:
+        return {'ok': False, 'pid': target_pid, 'reason': 'no visible window found for this process'}
+
+    hwnd, title = next((row for row in windows if row[1]), windows[0])
+    show_window(hwnd, 9)  # SW_RESTORE
+    focused = bool(set_foreground(hwnd))
+    if not focused:
+        focused = int(get_foreground() or 0) == int(hwnd)
+    return {
+        'ok': focused,
+        'pid': target_pid,
+        'title': title,
+        'reason': '' if focused else 'Windows did not grant foreground activation',
+    }
 
 def addr_in_ram(a):
     if a is None:

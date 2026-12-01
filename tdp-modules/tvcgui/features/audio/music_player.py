@@ -398,6 +398,7 @@ class MusicController:
         self._audio_service: threading.Thread | None = None
         self._audio_service_stop = threading.Event()
         self._audio_wakeup = threading.Event()
+        self._shutdown_complete = False
         self._allow_sampler = start_sampler
         self.enabled = False
         self._desired_enabled = False
@@ -1749,6 +1750,20 @@ class MusicController:
         """Cheap badge state; drawing must not wait for AX or file I/O."""
         return bool(self._desired_enabled)
 
+    def native_notification_identity(self):
+        """Nonblocking, read-only snapshot of successfully started battle music."""
+        if not self._lock.acquire(blocking=False):
+            return False
+        try:
+            if (not self.enabled or self._output != 'custom' or self._native_fallback
+                    or not self._current_file or not self._fight_opened
+                    or self._observed.get('scene') != 'battle'
+                    or not (self._current_owner or '').startswith(('stages/', 'characters/', 'low_health/'))):
+                return None
+            return self._match_serial, self._current_file
+        finally:
+            self._lock.release()
+
     def recording_context(self) -> dict:
         """Return cached identity for a HUD recording without another RAM read."""
         with self._lock:
@@ -2499,6 +2514,49 @@ class MusicController:
                 self.ensure_audio_service()
             self._message = 'Custom music off; ' + self._mute_status
 
+    def shutdown(self, *, restore_attempts: int = 12) -> None:
+        """Stop host playback and synchronously restore owned native BGM routes.
+
+        Called by the GUI before pygame and the Dolphin attachment are torn
+        down. The AX gate still requires a uniquely verified BGM pair and
+        honors the emulated-write quarantine on every attempt.
+        """
+        if self._shutdown_complete:
+            return
+        self._desired_enabled = False
+        try:
+            self.stop()
+        except Exception as exc:
+            # A host audio backend can already be closing; that must not skip
+            # the independent guest-memory route restoration below.
+            self._message = f'Music shutdown audio cleanup failed: {exc!s}'
+
+        with self._lock:
+            self._stop.set()
+            self._audio_wakeup.set()
+            attempts = max(1, int(restore_attempts))
+            while self._ax_gate.needs_restore and attempts:
+                self._maintain_bgm(force=True)
+                attempts -= 1
+                if self._ax_gate.needs_restore and attempts:
+                    time.sleep(0.08)
+            restore_pending = self._ax_gate.needs_restore
+            self._shutdown_complete = not restore_pending
+            self._audio_service_stop.set()
+            self._audio_wakeup.set()
+
+        for worker in (self._sampler, self._audio_service):
+            if worker is not None and worker is not threading.current_thread():
+                try:
+                    worker.join(timeout=0.25)
+                except Exception:
+                    pass
+        if restore_pending:
+            print(f'[music] shutdown could not verify native BGM restoration: {self._mute_status}',
+                  flush=True)
+        else:
+            print('[music] shutdown restored native BGM routes or found no owned routes', flush=True)
+
     def skip(self):
         with self._lock:
             if not self.enabled or not self._native_zero_confirmed:
@@ -2861,7 +2919,7 @@ except OSError as error:
     controller._message = f'Could not create music folders: {error}'
 def _shutdown_music_controller() -> None:
     try:
-        controller.stop()
+        controller.shutdown()
     finally:
         controller.cleanup_empty_library_folders()
 

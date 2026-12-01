@@ -145,7 +145,26 @@ def configure_light_dialog(dlg, parent=None, *, width: int | None = None, height
         dlg.grab_set()
     except Exception:
         pass
+    raise_and_focus(dlg)
     return dlg
+
+
+def raise_and_focus(win) -> None:
+    """Raise a Tk toplevel after mapping so it is not hidden behind Dolphin."""
+    def focus_when_mapped():
+        try:
+            if not bool(win.winfo_exists()):
+                return
+            win.deiconify()
+            win.lift()
+            win.focus_force()
+        except Exception:
+            pass
+
+    try:
+        win.after_idle(focus_when_mapped)
+    except Exception:
+        focus_when_mapped()
 
 
 

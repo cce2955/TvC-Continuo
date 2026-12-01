@@ -1,0 +1,6 @@
+Ghidra reference-manager query; no analysis or database edits performed.
+create table word 0x0034549C: no recorded references
+release table word 0x003454B4: no recorded references
+set_content table word 0x003454CC: no recorded references
+set_position table word 0x003454FC: no recorded references
+renderer table word 0x0034597C: no recorded references

@@ -1,0 +1,3 @@
+main.dol sha256=22037ab6adf56610e97715206821521487d0992350751a5eebba1473c417ed5c
+Candidate lis/addi, lis/ori, or lis/load references to native-text metadata ranges.
+No matching materialized address candidates found in DOL text slots 0-6.
