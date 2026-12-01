@@ -1,4 +1,4 @@
-﻿# Continuo architecture and testing
+# Continuo architecture and testing
 
 Continuo runs from `main.py`, which coordinates the HUD loop, fighter snapshots,
 feature updates, and the existing Tk-hosted windows. The importable application
@@ -14,8 +14,7 @@ package is `tvcgui` in this directory.
   frame data, assists, audio, character and stage selection, and overlays.
 - `tvcgui/tools/scanners`: fighter resolution and memory-backed scanners.
 - `tvcgui/ui`: common presentation components and windows.
-- `tests`: automated tests. The repository also has standalone research notes
-  and scripts under `../research/agent_mapping` when present locally.
+- `tests`: automated tests.
 
 The feature directories contain both read-only diagnostics and explicitly
 controlled training features. Check the module's contract before reusing a

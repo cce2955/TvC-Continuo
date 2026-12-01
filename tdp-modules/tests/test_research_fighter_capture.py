@@ -1,4 +1,4 @@
-﻿import csv, json, struct
+import csv, json, struct
 from tvcgui.features.combat.research_capture import ChangeRecorder, FighterSampler, SLOT_ADDRESSES
 
 class Memory:
@@ -399,35 +399,6 @@ def test_profile_monitor_preserves_all_slot_provider_and_partial_close(monkeypat
     assert observed == [provider]
     window._on_close()
     assert root.destroyed and window._closed
-
-
-def test_capture_replay_ko_associations_and_lifecycle():
-    from pathlib import Path
-    import pytest
-    capture = Path(__file__).resolve().parents[2] / 'research/agent_mapping/all.csv'
-    if not capture.exists(): pytest.skip('local four-slot capture not available')
-    recorder = ChangeRecorder(limit=30000)
-    with capture.open(encoding='utf-8-sig', newline='') as f: rows = list(csv.DictReader(f))
-    for start in range(0, len(rows), 4):
-        batch = []
-        for row in rows[start:start+4]:
-            fields = {}
-            for name in ('current_hp','ko_flag','action','director_phase','position_x'):
-                value = row[name]
-                value = None if value == '' else (value == 'True' if name == 'ko_flag' else float(value) if name == 'position_x' else int(value))
-                fields[name] = {'value': value, 'address': int(row[name+'_address']) if row[name+'_address'] else None, 'status': row[name+'_status']}
-            batch.append({'slot':row['slot'], 'sample_id':int(row['sample_id']), 'timestamp_utc':row['timestamp_utc'],
-                          'actor':int(row['actor']) if row['actor'] else None,
-                          'character_id':int(row['character_id']) if row['character_id'] else None,
-                          'status':row['status'], 'fields':fields})
-        recorder.accept_batch(batch)
-    ko = [e for e in recorder.events if e['type']=='observed_individual_ko']
-    teams = [e for e in recorder.events if e['type']=='probable_team_defeat']
-    assert [(e['sample_id'],e['character_id']) for e in ko] == [(40,28),(54,29),(598,6),(654,13)]
-    assert [(e['sample_id'],e['slot']) for e in teams] == [(54,'P2'),(654,'P2')]
-    assert all(len(e['evidence'])==2 and 'not frame-atomic' in e['uncertainty'] for e in teams)
-    assert all(row['field_4600_raw_status']=='unavailable: advanced capture disabled' for row in rows)
-    assert not any(row['assist_profile_selected']=='True' for row in rows)
 
 
 def test_lifecycle_never_compares_fields_across_loss_or_reused_actor():

@@ -1,2 +1,0 @@
-WII RUNTIME 0x80159608 -> DOL FILE OFFSET 0x00143ae8
-No containing function for 0x143ae8
