@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import struct
 from dataclasses import dataclass
+from tvcgui.runtime import performance as _perf_monitor  # CONTINUO_V29_PERFORMANCE
 
 # Native initializer 0x801c85ac builds 96 entries at 0x8049c7e0, stride 0x140.
 # The former start 0x804a0020 skipped entries 0..44 of that same pool.
@@ -203,6 +204,7 @@ class AxBgmGate:
             return {}
         return {'left': left, 'right': right}
 
+    @_perf_monitor.span('audio.ax.apply')
     def apply(self, io, *, mute: bool, write_protected: bool = False) -> GateResult:
         try:
             pool = io.rbytes(POOL_START, POOL_SIZE)

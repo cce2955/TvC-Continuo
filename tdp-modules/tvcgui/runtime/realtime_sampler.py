@@ -13,6 +13,7 @@ import time
 from typing import Callable
 
 from tvcgui.runtime import input_monitor
+from tvcgui.runtime import performance as _perf_monitor  # CONTINUO_V29_PERFORMANCE
 
 
 REALTIME_SAMPLER_HZ = 240.0
@@ -90,6 +91,7 @@ class RealtimeCombatSampler:
         with self._lock:
             self._listeners = [item for item in self._listeners if item is not listener]
 
+    @_perf_monitor.span('sampler.publish')
     def publish_packet(self, slot_label: str, packet: dict) -> None:
         """Normalize and publish one packet.
 
@@ -303,6 +305,8 @@ class RealtimeCombatSampler:
         while not self._stop.is_set():
             with self._lock:
                 targets = dict(self._targets)
+            if _perf_monitor.ENABLED:
+                _perf_monitor.record("sampler.combat.tick", units=len(targets))
             try:
                 combo_count = max(0, int(self._read_combo() or 0))
             except Exception:
@@ -345,6 +349,8 @@ class RealtimeCombatSampler:
         while not self._stop.is_set():
             with self._lock:
                 targets = dict(self._targets)
+            if _perf_monitor.ENABLED:
+                _perf_monitor.record("sampler.action.tick", units=len(targets))
             for slot_label, base in targets.items():
                 try:
                     edge = input_monitor.read_realtime_action_edge(base)

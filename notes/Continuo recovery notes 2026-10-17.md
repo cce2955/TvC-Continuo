@@ -11,11 +11,7 @@ These are project notes for recovering the working behavior after a refactor or 
 
 ## Recovery checks
 
-From `tdp-modules`, run:
-
-```powershell
-..\.venv\Scripts\python.exe -m pytest -q tests/test_music_rules.py tests/test_music_result_persistence.py tests/test_music_loop_preview.py tests/test_music_track_loops.py tests/test_music_library_location.py tests/test_ax_bgm_gate_native_restore.py tests/test_preview_ko_runtime_fixes.py tests/test_overlay_customization.py tests/test_settings_sessions_and_fighter_frames.py tests/test_compact_telemetry_v3_mainhud_contract.py tests/test_compact_telemetry_v4_meter_rail_contract.py tests/test_top_corner_hud_contract.py -p no:cacheprovider
-```
+The October 17 baseline used a focused automated suite.
 
 This focused set passed **111 tests** on October 17. It covers music rules and native restore, loop behavior, preview/punish logic, KO patch bytes and mode transitions, settings, and overlay customization. It is an automated regression check, not a replacement for the Dolphin movement and audio checks.
 
@@ -28,7 +24,7 @@ The full legacy `tests` collection was already red on October 17: it reached 20 
 - KO recordings: `TvCContinuo-session-20261017-143932.json` and `...144410.json` under `tdp-modules` document the stuck period. Other `TvCContinuo-session-*.json` files may contain useful state transitions. Do not delete them as build artifacts.
 - The tester's `image.webp` and `image (1).webp` are evidence for the AX BGM pairing issue. Preview playback worked while live stage audio reported an unverified AX BGM pair. The AX gate diagnostics and alternate paired-address handling are in `tvcgui/features/audio/ax_bgm_gate.py`.
 - `image (2).webp` adds a live AX inspection: stage 17 and one custom track were detected, but the pair remained 0/2. Its two structural candidates use combined control `0x0C63000B` on the canonical stream ranges. The gate now recognizes that exact form only, with the existing unique-pair and readback checks. This source fix still needs tester validation in a rebuilt EXE.
-- `TvC_Recomp Package.zip` is reference material and is intentionally retained.
+- The recompilation reference archive was moved to local recovery during repository cleanup.
 
 ## Performance baseline and changes
 

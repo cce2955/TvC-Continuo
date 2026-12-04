@@ -1,4 +1,4 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 import time
 import tkinter as tk
@@ -165,6 +165,7 @@ _HUD_EDITOR_RUNTIME_STATE: dict[str, Any] = {
     "last_force_time": 0.0,
     "status": "Raw-counter auto tracking armed; zero shows NEW HERO.",
     "first_to_target": None,
+    "casual_score": False,
     "first_to_winner": None,
     "first_to_result": "",
     "first_to_counts": {"P1": 0, "P2": 0},
@@ -510,6 +511,7 @@ def get_hud_editor_runtime_state() -> dict[str, Any]:
 
 def set_first_to_target(target: Any | None) -> dict[str, Any]:
     """Set or disable first-to tracking without changing game memory."""
+    _HUD_EDITOR_RUNTIME_STATE["casual_score"] = False
     if target in (None, "", "off", "Off"):
         _HUD_EDITOR_RUNTIME_STATE["first_to_target"] = None
         _HUD_EDITOR_RUNTIME_STATE["first_to_winner"] = None
@@ -529,6 +531,14 @@ def set_first_to_target(target: Any | None) -> dict[str, Any]:
     _HUD_EDITOR_RUNTIME_STATE["status"] = target_result or f"First to {target_i} enabled."
     return get_hud_editor_runtime_state()
 
+
+def set_casual_score():
+    set_first_to_target(None)
+    _HUD_EDITOR_RUNTIME_STATE['casual_score'] = True
+    _HUD_EDITOR_RUNTIME_STATE['first_to_last_raw'] = read_raw_win_counts()
+
+def _score_tracking():
+    return _HUD_EDITOR_RUNTIME_STATE.get('casual_score', False) or _HUD_EDITOR_RUNTIME_STATE.get('first_to_target') is not None
 
 def _evaluate_first_to_result() -> None:
     target = _HUD_EDITOR_RUNTIME_STATE.get("first_to_target")
@@ -562,7 +572,7 @@ def _reset_first_to_for_new_match(raw_counts: dict[str, int | None] | None = Non
 
 
 def _tick_first_to(raw_counts: dict[str, int | None], *, suppress_raw: dict[str, int] | None = None) -> None:
-    if _HUD_EDITOR_RUNTIME_STATE.get("first_to_target") is None:
+    if not _score_tracking():
         return
     last_raw = _HUD_EDITOR_RUNTIME_STATE.setdefault("first_to_last_raw", {"P1": None, "P2": None})
     counts = _HUD_EDITOR_RUNTIME_STATE.setdefault("first_to_counts", {"P1": 0, "P2": 0})
@@ -720,141 +730,192 @@ def reset_hud_editor_runtime_state(*, apply_zero: bool = False) -> dict[str, Any
     _HUD_EDITOR_RUNTIME_STATE["status"] = "HUD Editor runtime state reset by Overseer."
     return {"before": before, "after": {"P1": dict(_runtime_hold("P1")), "P2": dict(_runtime_hold("P2"))}}
 
+def _intro_win_panes_ready(player: str) -> bool:
+    """Validate the stock pane records against the captured VS layout, not merely a phase."""
+    if rbytes is None:
+        return False
+    side = player[-1]
+    mode = VS_WIN_MODE_ENABLES[player]
+    flags = WIN_PANE_ENABLES[player]['VS']
+    pairs = WIN_DIGIT_BANKS[player]['VS']
+    suffix = VS_WIN_PLURAL_S_ENABLES[player]
+    start = mode['NEWHERO'] - 0x1b
+    end = suffix + 0x169
+    blob = rbytes(start, end-start)
+    if blob is None or len(blob) != end-start:
+        return False
+    def piece(addr, n):
+        offset=addr-start
+        return blob[offset:offset+n]
+    def pane(flag, name, binding, dimensions, vtable):
+        if piece(flag,1) not in (b'\x00', b'\x01'):
+            return False
+        if piece(flag+1,len(name)+1) != name.encode('ascii')+b'\0':
+            return False
+        if piece(flag+0x165,4) != vtable.to_bytes(4,'big'):
+            return False
+        if piece(flag+0x10d,4) != dimensions:
+            return False
+        actual=tuple(int.from_bytes(piece(flag+0x105+4*i,4),'big') for i in (0,1))
+        return actual in binding
+    picture=0x803BB390
+    if not pane(mode['NEWHERO'],f'NewHero_{side}P',((0x921cde20,0x921cdd60),),b'\x00\x5e\x00\x12',picture):
+        return False
+    if not pane(mode['WIN'],f'win_vs{side}P',((0x921f2a00,0x921f2920),),b'\x00\x29\x00\x12',picture):
+        return False
+    if not pane(suffix,f'vs_{side}_s',((0x921f2ea0,0x921f2de0),),b'\x00\x10\x00\x12',0x803BB2C8):
+        return False
+    for flag,pair,label in zip(flags,pairs,('1','10','100')):
+        if pair != (flag+0x105,flag+0x109):
+            return False
+        if not pane(flag,f'vs_{side}_{label}',tuple(SCORE_DIGIT_TEXTURES.values()),b'\x00\x12\x00\x12',picture):
+            return False
+    return True
+
+
+def _tick_intro_win_hud(runtime, snaps, *, eligible: bool) -> None:
+    """VS-only early display. Never arm scoring or change native statistics."""
+    if not eligible or not isinstance(snaps,dict) or rbytes is None:
+        return
+    u,o=runtime.snapshot()
+    if u is None or o is None or o.status!='sampled' or not o.director or o.phase not in (1,2,3):
+        return
+    # Require a complete ordinary roster before bypassing the active-fight gate.
+    # Leave giant/single-character and incomplete-roster layouts to the old path.
+    teams={'P1':set(),'P2':set()}
+    for s in snaps.values():
+        if not isinstance(s,dict):
+            return
+        team=s.get('teamtag'); cid=s.get('id'); base=s.get('base')
+        if team not in teams or type(cid) is not int or cid not in range(1,31) or cid in (9,11,22,23,24,25) or not isinstance(base,int) or not base or not s.get('max'):
+            return
+        teams[team].add(base)
+    if any(len(v)!=2 for v in teams.values()) or teams['P1'] & teams['P2']:
+        return
+    from tvcgui.features.training.win_counter_gate import WIN_PANE_MODE_LOCK, get_win_counter_runtime_state
+    if get_win_counter_runtime_state().get('unsafe_character_ids'):
+        return
+    zero=bool(_HUD_EDITOR_RUNTIME_STATE.get('force_zero_as_win',False))
+    desired={}
+    for player in ('P1','P2'):
+        hold=_runtime_hold(player)
+        if hold.get('enabled'):
+            value=_clamp_int(hold.get('value',0),0,999)
+            # Show the upcoming set's zero without advancing the actual set or queue.
+            # The existing MATCH_ARMED path still owns that transition.
+            if (_HUD_EDITOR_RUNTIME_STATE.get('first_to_result') and hold.get('auto',True)
+                and (o.timer_initial or 0)>0 and u.state.generation>_HUD_EDITOR_RUNTIME_STATE.get('native_last_credit_generation',-1)):
+                value=0
+            desired[player]=value
+    if not desired or not WIN_PANE_MODE_LOCK.acquire(blocking=False):
+        return
+    def live():
+        return (rbytes(0x80000000,6)==b'STKE08'
+                and rbytes(0x803EFB4C,4)==o.director.to_bytes(4,'big')
+                and rbytes(o.director+12,4)==o.phase.to_bytes(4,'big'))
+    def waiting(reason):
+        key=(u.state.generation,o.phase,reason)
+        if _HUD_EDITOR_RUNTIME_STATE.get('intro_hud_wait')!=key:
+            _HUD_EDITOR_RUNTIME_STATE['intro_hud_wait']=key
+            runtime.record('INTRO_WIN_HUD_WAIT',generation=u.state.generation,phase=o.phase,reason=reason)
+    try:
+        # Both stock sides must be resident; do not write to recycled HUD memory.
+        if not live():
+            waiting('director_changed'); return
+        if not all(_intro_win_panes_ready(p) for p in ('P1','P2')):
+            waiting('stock_panes_not_ready'); return
+        for player,value in desired.items():
+            if not live() or not _intro_win_panes_ready(player):
+                return
+            digits=_count_digits(value)
+            show=bool(value or zero)
+            mode=VS_WIN_MODE_ENABLES[player]
+            flags=WIN_PANE_ENABLES[player]['VS']
+            writes_ok=True
+            for pair,digit in zip(WIN_DIGIT_BANKS[player]['VS'],digits):
+                if not live():
+                    return
+                writes_ok=_write_pair(*pair,digit,SCORE_DIGIT_TEXTURES) and writes_ok
+            if not writes_ok or not live() or not _intro_win_panes_ready(player):
+                continue
+            # Populate texture bindings before exposing the WIN group. Keep the
+            # original pane lock for this entire transaction (not reentrant).
+            flags_and_values=list(zip(flags,(int(show),int(show and value>=10),int(show and value>=100))))
+            flags_and_values.extend(((VS_WIN_PLURAL_S_ENABLES[player],int(show and value!=1)),
+                                     (mode['WIN'],int(show)),(mode['NEWHERO'],int(not show))))
+            for addr,flag in flags_and_values:
+                if _read_u8(addr)==flag:
+                    continue
+                if not live():
+                    return
+                writes_ok=_write_u8(addr,flag) and writes_ok
+            if writes_ok and live() and all(_read_u8(a)==v for a,v in flags_and_values) and read_win_count(player,bank_name='VS')==value:
+                key=(u.state.generation,player,value,zero)
+                log_key='intro_hud_verified_'+player
+                if _HUD_EDITOR_RUNTIME_STATE.get(log_key)!=key:
+                    _HUD_EDITOR_RUNTIME_STATE[log_key]=key
+                    runtime.record('INTRO_WIN_HUD_APPLIED',generation=u.state.generation,phase=o.phase,player=player,value=value)
+    finally:
+        WIN_PANE_MODE_LOCK.release()
+
+
 def tick_hud_editor_state(
     *, now: float | None = None, force: bool = False,
     snaps: dict | None = None, character_select: bool = False, unsafe: bool = False,
+    early_intro: bool = False,
 ) -> None:
-    """Count validated team KOs immediately and reconcile later raw score edges.
+    """Credit native observed results once; audit subsequent native counter changes.
 
-    Read P1/P2 even when the fighter snapshots disappear during NEW HERO, and
-    before checking the texture-write gate. A team KO requires two valid dead
-    slots on one side while the opponent remains alive; a raw counter increase
-    can confirm the same result later without counting it twice.
-
-    Display writes are still protected by the existing match/Yami gate.
+    Display writes remain protected by the existing match/Yami gate.
     """
     try:
         now_f = float(time.monotonic() if now is None else now)
     except Exception:
         now_f = time.monotonic()
 
+    from tvcgui.runtime import state_service as runtime
+    # Native result awards the point; the later counter change audits it.
+    runtime.sample()
     raw_counts = read_raw_win_counts()
-    raw_deltas = {"P1": 0, "P2": 0}
-    reconciled_raw = {"P1": 0, "P2": 0}
-    for player in ("P1", "P2"):
-        hold = _runtime_hold(player)
-        current = raw_counts.get(player)
-        previous = hold.get("last_raw")
-        if current is None:
-            # A failed memory read isn't a reset.  Do not corrupt the baseline.
-            continue
-        current = int(current)
-        hold["last_raw"] = current
-        if previous is None:
-            # Attach-time sample is a baseline, never an artificial victory.
-            print(f"[win score] {player}: raw counter baseline {current}; held {hold['value']}", flush=True)
-            continue
-        previous = int(previous)
-        if current == previous:
-            continue
-        if current > previous:
-            delta = current - previous
-            raw_deltas[player] = delta
-            reconcile = min(delta, max(0, int((_HUD_EDITOR_RUNTIME_STATE.get("ko_raw_reconcile") or {}).get(player, 0) or 0)))
-            reconciled_raw[player] = reconcile
-            if reconcile:
-                pending = _HUD_EDITOR_RUNTIME_STATE.setdefault("ko_raw_reconcile", {"P1": 0, "P2": 0})
-                pending[player] = max(0, int(pending.get(player, 0) or 0) - reconcile)
-            delta -= reconcile
-            if delta and bool(hold.get("enabled", False)) and bool(hold.get("auto", True)):
-                hold["value"] = _clamp_int(int(hold.get("value", 0)) + delta, 0, 999)
-                _HUD_EDITOR_RUNTIME_STATE["status"] = (
-                    f"{player} raw wins {previous}->{current}; held {hold['value']} (+{delta})."
-                )
-                print(f"[win score] {player} raw {previous}->{current}: +{delta}; held {hold['value']}", flush=True)
-                force = True
-            else:
-                print(f"[win score] {player} raw {previous}->{current}: auto hold disabled", flush=True)
-        else:
-            # NEW HERO/rematches may reset the game's counter; our score won't.
-            pending = _HUD_EDITOR_RUNTIME_STATE.setdefault("ko_raw_reconcile", {"P1": 0, "P2": 0})
-            pending[player] = 0
-            print(f"[win score] {player} raw reset {previous}->{current}; held {hold['value']}", flush=True)
-
-
-    # The game's raw score counters may not advance until the next match
-    # transition. Detect a team defeat from the four validated fighter
-    # snapshots so the local session score can react on the KO itself.
-    teams: dict[str, list[bool]] = {"P1": [], "P2": []}
-    if isinstance(snaps, dict):
-        for slot in ("P1-C1", "P1-C2", "P2-C1", "P2-C2"):
-            row = snaps.get(slot)
-            if not isinstance(row, dict):
-                continue
-            team = slot[:2]
-            try:
-                valid = int(row.get("base") or 0) > 0 and int(row.get("max") or 0) > 0
-                hp = int(row.get("cur") if row.get("cur") is not None else -1)
-            except (TypeError, ValueError):
-                valid, hp = False, -1
-            if not valid:
-                continue
-            move = str(row.get("mv_label") or "").lower()
-            teams[team].append(hp <= 0 or "ko" in move or "k.o" in move)
-    team_dead = {
-        team: (len(states) == 2 and all(states))
-        for team, states in teams.items()
-    }
-    prev_dead = _HUD_EDITOR_RUNTIME_STATE.setdefault("ko_prev_team_dead", {"P1": None, "P2": None})
-    valid_teams = all(len(teams[team]) == 2 for team in ("P1", "P2"))
+    for player in ('P1', 'P2'):
+        if raw_counts.get(player) is not None:
+            _runtime_hold(player)['last_raw'] = raw_counts[player]
+    _HUD_EDITOR_RUNTIME_STATE['first_to_last_raw'] = dict(raw_counts)
     from tvcgui.features.native_tournament import controller as tournament
-    double = valid_teams and all(team_dead.values()) and not _HUD_EDITOR_RUNTIME_STATE.get('ko_match_counted') and all(prev_dead.get(p) is False for p in ('P1','P2')) and _HUD_EDITOR_RUNTIME_STATE.get('first_to_target') is not None
-    if double:
-        _HUD_EDITOR_RUNTIME_STATE['ko_match_counted'] = True
-        _HUD_EDITOR_RUNTIME_STATE['first_to_last_raw'] = dict(raw_counts)
-        counts = _HUD_EDITOR_RUNTIME_STATE['first_to_counts']
-        pending = _HUD_EDITOR_RUNTIME_STATE.setdefault('ko_raw_reconcile', {'P1':0,'P2':0})
-        for p in ('P1','P2'):
-            counts[p] = _clamp_int(counts[p] + int(tournament.config['double_ko']),0,999)
-            if not raw_deltas.get(p): pending[p] += 1
-        _evaluate_first_to_result()
-    else:
-        _tick_first_to(raw_counts, suppress_raw=reconciled_raw)
-    if valid_teams:
-        if not team_dead["P1"] and not team_dead["P2"]:
-            # A rematch/restart restored both teams; permit the next result.
-            if _reset_first_to_for_new_match(raw_counts):
+    for event in runtime.drain_score_events() if snaps is not None else ():
+        if event.kind == 'MATCH_ARMED':
+            if _reset_first_to_for_new_match(raw_counts): force = True
+        elif event.kind == 'RESULT_OBSERVED':
+            # The engine emits once after native phase 9 -> 12/11. Counter
+            # increments can lag until scene exit; never credit them again.
+            if event.generation <= _HUD_EDITOR_RUNTIME_STATE.get('native_last_credit_generation', -1):
+                continue
+            _HUD_EDITOR_RUNTIME_STATE['native_last_credit_generation'] = event.generation
+            points = ({event.detail: 1} if event.detail in ('P1','P2') else
+                      {p: int(tournament.config.get('double_ko',0)) for p in ('P1','P2')}
+                      if event.detail == 'DOUBLE_KO' else {})
+            for p, delta in points.items():
+                hold = _runtime_hold(p)
+                if hold.get('enabled') and hold.get('auto',True):
+                    hold['value'] = _clamp_int(int(hold.get('value',0))+delta,0,999)
+                if _score_tracking():
+                    counts = _HUD_EDITOR_RUNTIME_STATE['first_to_counts']
+                    counts[p] = _clamp_int(int(counts.get(p,0))+delta,0,999)
+            _evaluate_first_to_result()
+            if points:
                 force = True
-            _HUD_EDITOR_RUNTIME_STATE["ko_match_counted"] = False
-        if not bool(_HUD_EDITOR_RUNTIME_STATE.get("ko_match_counted", False)):
-            winner = None
-            if team_dead["P1"] and not team_dead["P2"] and prev_dead.get("P1") is False:
-                winner = "P2"
-            elif team_dead["P2"] and not team_dead["P1"] and prev_dead.get("P2") is False:
-                winner = "P1"
-            if winner:
-                _HUD_EDITOR_RUNTIME_STATE["ko_match_counted"] = True
-                hold = _runtime_hold(winner)
-                raw_count_already_seen = raw_deltas.get(winner, 0) > 0
-                if not raw_count_already_seen and bool(hold.get("enabled", False)) and bool(hold.get("auto", True)):
-                    hold["value"] = _clamp_int(int(hold.get("value", 0) or 0) + 1, 0, 999)
-                    # If the native raw score already advanced on this poll,
-                    # it has already been accounted for above. Reconcile only
-                    # a later native increment, avoiding duplicate KO counts.
-                    if raw_deltas.get(winner, 0) <= 0:
-                        pending = _HUD_EDITOR_RUNTIME_STATE.setdefault("ko_raw_reconcile", {"P1": 0, "P2": 0})
-                        pending[winner] = max(0, int(pending.get(winner, 0) or 0)) + 1
-                    force = True
-                    _HUD_EDITOR_RUNTIME_STATE["status"] = f"{winner} KO win counted immediately; held total {hold['value']}."
-                    print(f"[win score] {winner} KO detected; held {hold['value']}", flush=True)
-                if not raw_count_already_seen and _HUD_EDITOR_RUNTIME_STATE.get("first_to_target") is not None:
-                    if not (hold.get("enabled") and hold.get("auto", True)):
-                        pending = _HUD_EDITOR_RUNTIME_STATE.setdefault("ko_raw_reconcile", {"P1": 0, "P2": 0})
-                        pending[winner] = int(pending.get(winner, 0)) + 1
-                    counts = _HUD_EDITOR_RUNTIME_STATE.setdefault("first_to_counts", {"P1": 0, "P2": 0})
-                    counts[winner] = _clamp_int(int(counts.get(winner, 0) or 0) + 1, 0, 999)
-                    _evaluate_first_to_result()
-        prev_dead.update(team_dead)
+                runtime.record('SCORE_CREDIT',generation=event.generation,points=points,evidence='native_result',counter_audit='pending')
+                if not _HUD_EDITOR_RUNTIME_STATE.get('first_to_result'):
+                    _HUD_EDITOR_RUNTIME_STATE['status'] = f'Native result: {event.detail} (counter audit pending)'
+        elif event.kind == 'RESULT_COUNTER_CORROBORATED':
+            runtime.record('SCORE_COUNTER_AUDIT',generation=event.generation,result=event.detail)
+            if not _HUD_EDITOR_RUNTIME_STATE.get('first_to_result'):
+                _HUD_EDITOR_RUNTIME_STATE['status'] = f'Native result confirmed: {event.detail}'
+        elif event.kind == 'RESULT_UNCORROBORATED_AT_EXIT':
+            runtime.record('SCORE_COUNTER_AUDIT_MISSING',generation=event.generation,reason=event.detail)
+        elif event.kind in ('RESULT_REWOUND','RESULT_COUNTER_REVERSED_OR_CHANGED','RESULT_CONFLICT'):
+            runtime.record('SCORE_REVIEW_REQUIRED',generation=event.generation,reason=event.kind)
+            _HUD_EDITOR_RUNTIME_STATE['status'] = 'Native result changed — review score manually.'
 
     _HUD_EDITOR_RUNTIME_STATE["raw_counters"] = {
         p: _runtime_hold(p).get("last_raw") for p in ("P1", "P2")
@@ -865,10 +926,20 @@ def tick_hud_editor_state(
 
     from tvcgui.features.native_tournament import controller
     import sys
-    controller.tick(sys.modules[__name__], active=is_win_counter_runtime_active() and not character_select, unsafe=unsafe)
+    try:
+        try:
+            controller.observe_quote(snaps, is_win_counter_runtime_active() and not character_select and not unsafe, now_f)
+        except Exception as exc:
+            controller.record_error("win quote", exc)
+        controller.tick(sys.modules[__name__], active=is_win_counter_runtime_active() and not character_select, unsafe=unsafe)
+    except Exception:
+        # The controller records the failure; preserve the existing HUD path.
+        pass
 
     if not is_win_counter_runtime_active():
         _HUD_EDITOR_RUNTIME_STATE["last_runtime_active"] = False
+        # A separate, guarded VS-only path can run before the normal HUD gate.
+        _tick_intro_win_hud(runtime, snaps, eligible=early_intro and not character_select and not unsafe)
         # Observing the counters never requires permission to write HUD memory.
         return
     if not _HUD_EDITOR_RUNTIME_STATE.get("last_runtime_active", False):
@@ -1162,21 +1233,22 @@ def open_hud_editor_window() -> None:
         header = tk.Frame(root_frame, bg=_BG)
         header.pack(fill="x")
         _label(header, "Win Score / Queue", bold=True, size=16).pack(side="left")
-        from tvcgui.features.native_tournament.window import build_score_panel, open_editor
+        from tvcgui.features.native_tournament.window import build_score_panel, open_editor, open_quotes, scroll_page
         _button(header, "In-Game Text", open_editor).pack(side="right")
+        _button(header, "Win Quotes", open_quotes).pack(side="right", padx=6)
         nav = tk.Frame(root_frame, bg=_BG)
         nav.pack(fill="x", pady=(10, 8))
         body = tk.Frame(root_frame, bg=_BG)
         body.pack(fill="both", expand=True)
-        tournament = tk.Frame(body, bg=_BG)
-        manual = tk.Frame(body, bg=_BG)
+        tournament_page, tournament = scroll_page(body, _BG)
+        manual_page, manual = scroll_page(body, _BG)
         build_score_panel(tournament)
         def show_page(page):
-            tournament.pack_forget(); manual.pack_forget()
+            tournament_page.pack_forget(); manual_page.pack_forget()
             page.pack(fill="both", expand=True)
-        _button(nav, "Tournament / Queue", lambda: show_page(tournament)).pack(side="left")
-        _button(nav, "Manual win controls", lambda: show_page(manual)).pack(side="left", padx=8)
-        show_page(tournament)
+        _button(nav, "Tournament / Queue", lambda: show_page(tournament_page)).pack(side="left")
+        _button(nav, "Manual win controls", lambda: show_page(manual_page)).pack(side="left", padx=8)
+        show_page(tournament_page)
         root_frame = manual
         _check(root_frame, "Freeze writes", freeze_var).pack(anchor="e")
         first_to_status_var = tk.StringVar()

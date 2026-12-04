@@ -30,7 +30,7 @@ cmpw 5,0
 bne done
 lwz 5,4(4)
 lis 0,0x4e54
-ori 0,0,0x3132
+ori 0,0,0x3133
 cmpw 5,0
 bne done
 lwz 0,68(4)
@@ -73,7 +73,7 @@ slot_loop:
 lwz 4,124(1)
 lwz 6,248(1)
 mulli 6,6,160
-addi 6,6,840
+addi 6,6,0xde4
 add 6,4,6
 stw 6,252(1)
 lwz 0,0(6)
@@ -183,7 +183,7 @@ next_slot:
 lwz 7,248(1)
 addi 7,7,1
 stw 7,248(1)
-cmpwi 7,3
+cmpwi 7,8
 blt slot_loop
 restore_fp:
 lfd 0,240(1)

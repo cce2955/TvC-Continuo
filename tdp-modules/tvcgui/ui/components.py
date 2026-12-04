@@ -527,7 +527,9 @@ def _command_dock_layout(width: int, tools_open: bool) -> tuple[dict[str, tuple[
         ("info_set_btn", 104),
         ("settings_btn", 74),
         ("win", 120),
+        ("quick_display", 108),
         ("native_editor", 108),
+        ("bug_report", 104),
         ("custom_music", 106),  # A single setup button; output modes live in the music window
     ]
     section, rects = _layout_command_section(width_i, y, "HUD", hud_specs)
@@ -843,6 +845,18 @@ def draw_top_command_dock(
     if pressed and not _NATIVE_EDITOR_PRESSED and native_editor_rect.collidepoint(mx, my):
         from tvcgui.features.native_tournament.window import open_editor
         open_editor()
+    quick_rect = hud["quick_display"]
+    if pressed and not _NATIVE_EDITOR_PRESSED and quick_rect.collidepoint(mx, my):
+        from tvcgui.features.native_tournament.window import open_quick_display
+        open_quick_display()
+    draw_glass_button(screen, quick_rect, "Quick Display", dockfont, active=False,
+        hover=quick_rect.collidepoint(mx, my), accent=GUI_APP_ACCENT, fill=(27,33,45), align="center")
+    bug_rect = hud["bug_report"]
+    if pressed and not _NATIVE_EDITOR_PRESSED and bug_rect.collidepoint(mx, my):
+        from tvcgui.core.bug_report import open_window
+        open_window()
+    draw_glass_button(screen, bug_rect, "Report a Bug", dockfont, active=False,
+        hover=bug_rect.collidepoint(mx, my), accent=GUI_WARNING, fill=(27, 33, 45), align="center")
     _NATIVE_EDITOR_PRESSED = pressed
     draw_glass_button(screen, native_editor_rect, "In-Game Text", dockfont,
         active=False, hover=native_editor_rect.collidepoint(mx, my), accent=GUI_APP_ACCENT,

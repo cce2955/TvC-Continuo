@@ -3613,6 +3613,383 @@
       "tip_z_from_start": 0.0,
       "updated_ms": 106582
     },
+    "12:313": {
+      "advance_at_tip": 1.1624999046325684,
+      "anchor": "fighter_root",
+      "calibration": {
+        "false_negative_hits": 0,
+        "false_positive_adjustments": 0,
+        "false_positive_streak": 0,
+        "pips": 0
+      },
+      "char_id": 12,
+      "display_mode": "ground_ruler",
+      "dynamic_sweep": {
+        "frame_count": 2,
+        "frames": [
+          {
+            "frame": 1,
+            "root": [
+              1.1624999046325684,
+              0.0,
+              0.0
+            ],
+            "shapes": [
+              [
+                0.842613697052002,
+                1.273809790611267,
+                0.0,
+                0.2199999988079071
+              ]
+            ]
+          },
+          {
+            "frame": 2,
+            "root": [
+              1.1156249046325684,
+              0.0,
+              0.0
+            ],
+            "shapes": [
+              [
+                0.8612546920776367,
+                1.2868766784667969,
+                0.0,
+                0.2199999988079071
+              ]
+            ]
+          }
+        ],
+        "shape_count": 2,
+        "version": 2
+      },
+      "horizontal_envelope": {
+        "active_frame": 1,
+        "advance_at_tip": 1.1624999046325684,
+        "reach_from_start": 2.2251136004924774,
+        "shape_index": 0,
+        "tip_center_from_active_root": 0.842613697052002,
+        "tip_center_from_start": 2.0051136016845703,
+        "tip_radius": 0.2199999988079071,
+        "tip_y_from_start": 1.273809790611267,
+        "tip_z_from_start": 0.0,
+        "version": 1
+      },
+      "last_sample": {
+        "active_root": [
+          4.464140892028809,
+          0.0,
+          0.0
+        ],
+        "advance_at_tip": 0.49353456497192383,
+        "reach_from_start": 0.32721492648124695,
+        "start_root": [
+          4.957675457000732,
+          0.0,
+          0.0
+        ],
+        "tip_center_from_active_root": -0.386319637298584
+      },
+      "move_id": 313,
+      "move_kind": "ground_special",
+      "move_name": "Donkey L",
+      "profile_schema": 5,
+      "reach_from_start": 2.2251136004924774,
+      "ruler_geometry_source": "max_horizontal_active_envelope",
+      "samples": 1,
+      "tip_center_from_active_root": 0.842613697052002,
+      "tip_center_from_start": 2.0051136016845703,
+      "tip_radius": 0.2199999988079071,
+      "tip_y_from_start": 1.273809790611267,
+      "tip_z_from_start": 0.0,
+      "updated_ms": 129033,
+      "vertical_envelope": {
+        "lower_active_frame": 1,
+        "lower_forward_from_start": 2.0051136016845703,
+        "lower_radius": 0.2199999988079071,
+        "lower_shape_index": 0,
+        "lower_y_from_start": 1.05380979180336,
+        "lower_z_from_start": 0.0,
+        "upper_active_frame": 2,
+        "upper_forward_from_start": 1.976879596710205,
+        "upper_radius": 0.2199999988079071,
+        "upper_shape_index": 0,
+        "upper_y_from_start": 1.506876677274704,
+        "upper_z_from_start": 0.0,
+        "version": 1
+      },
+      "vertical_geometry_source": "full_active_envelope"
+    },
+    "12:315": {
+      "advance_at_tip": 1.1875,
+      "anchor": "fighter_root",
+      "calibration": {
+        "false_negative_hits": 0,
+        "false_positive_adjustments": 0,
+        "false_positive_streak": 0,
+        "pips": 0
+      },
+      "char_id": 12,
+      "display_mode": "ground_ruler",
+      "dynamic_sweep": {
+        "frame_count": 2,
+        "frames": [
+          {
+            "frame": 1,
+            "root": [
+              1.1875,
+              -2.1682891845703125,
+              0.0
+            ],
+            "shapes": [
+              [
+                0.8269877433776855,
+                1.273809790611267,
+                0.0,
+                0.2199999988079071
+              ]
+            ]
+          },
+          {
+            "frame": 2,
+            "root": [
+              1.109375,
+              -2.1682891845703125,
+              0.0
+            ],
+            "shapes": [
+              [
+                0.8337059020996094,
+                1.2688617706298828,
+                0.0,
+                0.2199999988079071
+              ]
+            ]
+          }
+        ],
+        "shape_count": 2,
+        "version": 2
+      },
+      "horizontal_envelope": {
+        "active_frame": 1,
+        "advance_at_tip": 1.1875,
+        "reach_from_start": 2.2344877421855927,
+        "shape_index": 0,
+        "tip_center_from_active_root": 0.8269877433776855,
+        "tip_center_from_start": 2.0144877433776855,
+        "tip_radius": 0.2199999988079071,
+        "tip_y_from_start": -0.8944793939590454,
+        "tip_z_from_start": 0.0,
+        "version": 1
+      },
+      "last_sample": {
+        "active_root": [
+          7.3125,
+          0.0,
+          0.0
+        ],
+        "advance_at_tip": 1.1875,
+        "reach_from_start": 2.2344877421855927,
+        "start_root": [
+          8.5,
+          2.1682891845703125,
+          0.0
+        ],
+        "tip_center_from_active_root": 0.8269877433776855
+      },
+      "move_id": 315,
+      "move_kind": "ground_special",
+      "move_name": "Donkey H",
+      "profile_schema": 5,
+      "reach_from_start": 2.2344877421855927,
+      "ruler_geometry_source": "max_horizontal_active_envelope",
+      "samples": 1,
+      "tip_center_from_active_root": 0.8269877433776855,
+      "tip_center_from_start": 2.0144877433776855,
+      "tip_radius": 0.2199999988079071,
+      "tip_y_from_start": -0.8944793939590454,
+      "tip_z_from_start": 0.0,
+      "updated_ms": 124600,
+      "vertical_envelope": {
+        "lower_active_frame": 2,
+        "lower_forward_from_start": 1.9430809020996094,
+        "lower_radius": 0.2199999988079071,
+        "lower_shape_index": 0,
+        "lower_y_from_start": -1.1194274127483368,
+        "lower_z_from_start": 0.0,
+        "upper_active_frame": 1,
+        "upper_forward_from_start": 2.0144877433776855,
+        "upper_radius": 0.2199999988079071,
+        "upper_shape_index": 0,
+        "upper_y_from_start": -0.6744793951511383,
+        "upper_z_from_start": 0.0,
+        "version": 1
+      },
+      "vertical_geometry_source": "full_active_envelope"
+    },
+    "12:324": {
+      "advance_at_tip": 1.8575773239135742,
+      "anchor": "fighter_root",
+      "calibration": {
+        "false_negative_hits": 0,
+        "false_positive_adjustments": 0,
+        "false_positive_streak": 0,
+        "pips": 0
+      },
+      "char_id": 12,
+      "display_mode": "ground_ruler",
+      "dynamic_sweep": {
+        "frame_count": 4,
+        "frames": [
+          {
+            "frame": 1,
+            "root": [
+              1.017578125,
+              0.0,
+              0.0
+            ],
+            "shapes": [
+              [
+                0.48433923721313477,
+                1.1522427797317505,
+                0.0,
+                0.3199999928474426
+              ],
+              [
+                0.2725644111633301,
+                1.2365244626998901,
+                0.0,
+                0.3199999928474426
+              ]
+            ]
+          },
+          {
+            "frame": 2,
+            "root": [
+              1.4575777053833008,
+              -0.1099998950958252,
+              0.0
+            ],
+            "shapes": [
+              [
+                0.6591324806213379,
+                1.1291444301605225,
+                0.0,
+                0.3199999928474426
+              ],
+              [
+                0.3724193572998047,
+                1.2552566528320312,
+                0.0,
+                0.3199999928474426
+              ]
+            ]
+          },
+          {
+            "frame": 3,
+            "root": [
+              1.8175773620605469,
+              -0.19999980926513672,
+              0.0
+            ],
+            "shapes": [
+              [
+                0.30603861808776855,
+                1.134934425354004,
+                0.0,
+                0.3199999928474426
+              ],
+              [
+                0.19312810897827148,
+                1.2592568397521973,
+                0.0,
+                0.3199999928474426
+              ]
+            ]
+          },
+          {
+            "frame": 4,
+            "root": [
+              1.8575773239135742,
+              -0.20999979972839355,
+              0.0
+            ],
+            "shapes": [
+              [
+                0.6591324806213379,
+                1.1291444301605225,
+                0.0,
+                0.3199999928474426
+              ],
+              [
+                0.3724193572998047,
+                1.2552566528320312,
+                0.0,
+                0.3199999928474426
+              ]
+            ]
+          }
+        ],
+        "shape_count": 8,
+        "version": 2
+      },
+      "horizontal_envelope": {
+        "active_frame": 4,
+        "advance_at_tip": 1.8575773239135742,
+        "reach_from_start": 2.8367097973823547,
+        "shape_index": 0,
+        "tip_center_from_active_root": 0.6591324806213379,
+        "tip_center_from_start": 2.516709804534912,
+        "tip_radius": 0.3199999928474426,
+        "tip_y_from_start": 0.9191446304321289,
+        "tip_z_from_start": 0.0,
+        "version": 1
+      },
+      "last_sample": {
+        "active_root": [
+          4.181711196899414,
+          0.41377949714660645,
+          0.0
+        ],
+        "advance_at_tip": 1.8575773239135742,
+        "reach_from_start": 2.8367097973823547,
+        "start_root": [
+          6.039288520812988,
+          0.623779296875,
+          0.0
+        ],
+        "tip_center_from_active_root": 0.6591324806213379
+      },
+      "move_id": 324,
+      "move_kind": "air_special",
+      "move_name": "Air Tatsu M",
+      "profile_schema": 5,
+      "reach_from_start": 2.8367097973823547,
+      "ruler_geometry_source": "max_horizontal_active_envelope",
+      "samples": 1,
+      "tip_center_from_active_root": 0.6591324806213379,
+      "tip_center_from_start": 2.516709804534912,
+      "tip_radius": 0.3199999928474426,
+      "tip_y_from_start": 0.9191446304321289,
+      "tip_z_from_start": 0.0,
+      "updated_ms": 135997,
+      "vertical_envelope": {
+        "lower_active_frame": 4,
+        "lower_forward_from_start": 2.516709804534912,
+        "lower_radius": 0.3199999928474426,
+        "lower_shape_index": 0,
+        "lower_y_from_start": 0.5991446375846863,
+        "lower_z_from_start": 0.0,
+        "upper_active_frame": 1,
+        "upper_forward_from_start": 1.29014253616333,
+        "upper_radius": 0.3199999928474426,
+        "upper_shape_index": 1,
+        "upper_y_from_start": 1.5565244555473328,
+        "upper_z_from_start": 0.0,
+        "version": 1
+      },
+      "vertical_geometry_source": "full_active_envelope"
+    },
     "12:353": {
       "advance_at_tip": 0.0,
       "anchor": "fighter_root",
@@ -5645,6 +6022,49 @@
         "pips": 0
       },
       "char_id": 13,
+      "contact_audit": {
+        "confirmed_events": 1,
+        "last_mismatch": false,
+        "last_signal": "damage",
+        "last_update_ms": 160462,
+        "latest": {
+          "action_frame": 8,
+          "hitbox_index": 0,
+          "hurtbox_index": 7,
+          "predicted_touch": true,
+          "samples": 1,
+          "signal": "damage",
+          "surface_gap": 0.0,
+          "target_char_id": 12,
+          "truth": false,
+          "updated_ms": 160462
+        },
+        "ruler_mismatches": 0,
+        "truth_events": 1,
+        "unresolved_events": 0,
+        "version": 2,
+        "witnesses": [
+          {
+            "action_frame": 8,
+            "confidence": "geometry_overlap",
+            "hitbox_index": 0,
+            "hurtbox_index": 7,
+            "last_seen_ms": 160462,
+            "local_x": 1.3408432006835938,
+            "local_y": 0.7915756702423096,
+            "local_z": 2.4795530407573096e-05,
+            "mismatch_count": 0,
+            "overlap": 0.2969195738060666,
+            "predicted_touch_last": true,
+            "radius": 0.25,
+            "samples": 1,
+            "signal": "damage",
+            "surface_gap": 0.0,
+            "target_char_id": 12,
+            "truth": false
+          }
+        ]
+      },
       "display_mode": "ground_ruler",
       "dynamic_sweep": {
         "frame_count": 2,
@@ -5748,7 +6168,7 @@
       "tip_radius": 0.25,
       "tip_y_from_start": 2.0803301334381104,
       "tip_z_from_start": 2.4795530407573096e-05,
-      "updated_ms": 173459,
+      "updated_ms": 160462,
       "vertical_envelope": {
         "lower_active_frame": 10,
         "lower_forward_from_start": -0.05850565433502197,
@@ -5766,6 +6186,187 @@
       },
       "vertical_geometry_source": "full_active_envelope"
     },
+    "13:310": {
+      "advance_at_tip": 0.8599991798400879,
+      "anchor": "fighter_root",
+      "calibration": {
+        "false_negative_hits": 0,
+        "false_positive_adjustments": 0,
+        "false_positive_streak": 0,
+        "pips": 0
+      },
+      "char_id": 13,
+      "display_mode": "ground_ruler",
+      "dynamic_sweep": {
+        "frame_count": 4,
+        "frames": [
+          {
+            "frame": 1,
+            "root": [
+              0.23999977111816406,
+              0.1599999964237213,
+              0.0
+            ],
+            "shapes": [
+              [
+                0.46273231506347656,
+                0.5579902827739716,
+                0.0,
+                0.3999999761581421
+              ],
+              [
+                0.05309867858886719,
+                0.8438011109828949,
+                0.0,
+                0.3999999761581421
+              ]
+            ]
+          },
+          {
+            "frame": 2,
+            "root": [
+              0.5399994850158691,
+              0.46299999952316284,
+              0.0
+            ],
+            "shapes": [
+              [
+                0.5425505638122559,
+                1.1071252226829529,
+                0.0,
+                0.2199999988079071
+              ],
+              [
+                0.44507932662963867,
+                1.4900159239768982,
+                0.0,
+                0.29999998211860657
+              ],
+              [
+                0.2315082550048828,
+                1.1207439303398132,
+                0.0,
+                0.3499999940395355
+              ]
+            ]
+          },
+          {
+            "frame": 3,
+            "root": [
+              0.5799994468688965,
+              0.4860000014305115,
+              0.0
+            ],
+            "shapes": [
+              [
+                0.573418140411377,
+                1.9389238953590393,
+                0.0,
+                0.2199999988079071
+              ],
+              [
+                0.4094367027282715,
+                1.5450399518013,
+                0.0,
+                0.29999998211860657
+              ],
+              [
+                0.24545621871948242,
+                1.1511557698249817,
+                0.0,
+                0.3499999940395355
+              ]
+            ]
+          },
+          {
+            "frame": 4,
+            "root": [
+              0.8599991798400879,
+              0.6749999523162842,
+              0.0
+            ],
+            "shapes": [
+              [
+                0.31271934509277344,
+                1.302369236946106,
+                0.0,
+                0.2199999988079071
+              ],
+              [
+                0.17457151412963867,
+                0.9101454019546509,
+                0.0,
+                0.29999998211860657
+              ],
+              [
+                0.25675296783447266,
+                1.1386678218841553,
+                0.0,
+                0.3499999940395355
+              ]
+            ]
+          }
+        ],
+        "shape_count": 11,
+        "version": 2
+      },
+      "horizontal_envelope": {
+        "active_frame": 4,
+        "advance_at_tip": 0.8599991798400879,
+        "reach_from_start": 1.466752141714096,
+        "shape_index": 2,
+        "tip_center_from_active_root": 0.25675296783447266,
+        "tip_center_from_start": 1.1167521476745605,
+        "tip_radius": 0.3499999940395355,
+        "tip_y_from_start": 1.8136677742004395,
+        "tip_z_from_start": 0.0,
+        "version": 1
+      },
+      "last_sample": {
+        "active_root": [
+          4.099998950958252,
+          0.6749999523162842,
+          0.0
+        ],
+        "advance_at_tip": 0.8599991798400879,
+        "reach_from_start": 1.466752141714096,
+        "start_root": [
+          3.239999771118164,
+          0.0,
+          0.0
+        ],
+        "tip_center_from_active_root": 0.25675296783447266
+      },
+      "move_id": 310,
+      "move_kind": "ground_special",
+      "move_name": "Tensho A",
+      "profile_schema": 5,
+      "reach_from_start": 1.466752141714096,
+      "ruler_geometry_source": "max_horizontal_active_envelope",
+      "samples": 1,
+      "tip_center_from_active_root": 0.25675296783447266,
+      "tip_center_from_start": 1.1167521476745605,
+      "tip_radius": 0.3499999940395355,
+      "tip_y_from_start": 1.8136677742004395,
+      "tip_z_from_start": 0.0,
+      "updated_ms": 188062,
+      "vertical_envelope": {
+        "lower_active_frame": 1,
+        "lower_forward_from_start": 0.7027320861816406,
+        "lower_radius": 0.3999999761581421,
+        "lower_shape_index": 0,
+        "lower_y_from_start": 0.3179903030395508,
+        "lower_z_from_start": 0.0,
+        "upper_active_frame": 3,
+        "upper_forward_from_start": 1.1534175872802734,
+        "upper_radius": 0.2199999988079071,
+        "upper_shape_index": 0,
+        "upper_y_from_start": 2.644923895597458,
+        "upper_z_from_start": 0.0,
+        "version": 1
+      },
+      "vertical_geometry_source": "full_active_envelope"
+    },
     "13:426": {
       "advance_at_tip": 0.3999999761581421,
       "anchor": "fighter_root",
@@ -5778,38 +6379,60 @@
       "char_id": 13,
       "display_mode": "ground_ruler",
       "dynamic_sweep": {
-        "frame_count": 1,
+        "frame_count": 2,
         "frames": [
           {
             "frame": 1,
             "root": [
-              2.7600001096725464,
-              -0.18342381715774536,
+              6.259999871253967,
+              -1.0870001018047333,
               0.0
             ],
             "shapes": [
               [
-                0.5734179019927979,
-                1.938923954963684,
+                0.4038705825805664,
+                0.5439658463001251,
+                -0.4000000059604645,
+                0.3999999761581421
+              ],
+              [
+                0.10601615905761719,
+                0.9414299428462982,
+                -0.4000000059604645,
+                0.3999999761581421
+              ]
+            ]
+          },
+          {
+            "frame": 2,
+            "root": [
+              6.859999299049377,
+              -0.6050000190734863,
+              0.0
+            ],
+            "shapes": [
+              [
+                0.4688715934753418,
+                2.011474370956421,
                 -0.4000000059604645,
                 0.2199999988079071
               ],
               [
-                0.4094366580247879,
-                1.5450400114059448,
+                0.38085508346557617,
+                1.5937707424163818,
                 -0.4000000059604645,
                 0.29999998211860657
               ],
               [
-                0.24545565247535706,
-                1.1511558294296265,
+                0.29283905029296875,
+                1.1760669946670532,
                 -0.4000000059604645,
                 0.3499999940395355
               ]
             ]
           }
         ],
-        "shape_count": 3,
+        "shape_count": 5,
         "version": 2
       },
       "horizontal_envelope": {
@@ -5851,7 +6474,7 @@
       "tip_radius": 0.2199999988079071,
       "tip_y_from_start": 2.245474398136139,
       "tip_z_from_start": -0.4000000059604645,
-      "updated_ms": 12575,
+      "updated_ms": 145076,
       "vertical_envelope": {
         "lower_active_frame": 1,
         "lower_forward_from_start": 0.3254557102918625,
@@ -13805,6 +14428,49 @@
         "pips": 0
       },
       "char_id": 1,
+      "contact_audit": {
+        "confirmed_events": 1,
+        "last_mismatch": true,
+        "last_signal": "impact",
+        "last_update_ms": 178518,
+        "latest": {
+          "action_frame": 14,
+          "hitbox_index": 0,
+          "hurtbox_index": 8,
+          "predicted_touch": false,
+          "samples": 1,
+          "signal": "impact",
+          "surface_gap": 0.2548677191151194,
+          "target_char_id": 13,
+          "truth": false,
+          "updated_ms": 178518
+        },
+        "ruler_mismatches": 1,
+        "truth_events": 1,
+        "unresolved_events": 1,
+        "version": 2,
+        "witnesses": [
+          {
+            "action_frame": 14,
+            "confidence": "nearest_geometry",
+            "hitbox_index": 0,
+            "hurtbox_index": 8,
+            "last_seen_ms": 178518,
+            "local_x": 0.4038114547729492,
+            "local_y": 1.8122587203979492,
+            "local_z": 0.0,
+            "mismatch_count": 1,
+            "overlap": 0.0,
+            "predicted_touch_last": false,
+            "radius": 0.3999999761581421,
+            "samples": 1,
+            "signal": "impact",
+            "surface_gap": 0.2548677191151194,
+            "target_char_id": 13,
+            "truth": false
+          }
+        ]
+      },
       "display_mode": "ground_ruler",
       "dynamic_sweep": {
         "frame_count": 2,
@@ -13908,7 +14574,7 @@
       "tip_radius": 0.3499999940395355,
       "tip_y_from_start": 1.8369927406311035,
       "tip_z_from_start": 0.0,
-      "updated_ms": 36268,
+      "updated_ms": 178518,
       "vertical_envelope": {
         "lower_active_frame": 15,
         "lower_forward_from_start": -0.09229755401611328,
@@ -13937,27 +14603,46 @@
       },
       "char_id": 1,
       "contact_audit": {
-        "confirmed_events": 4,
+        "confirmed_events": 5,
         "last_mismatch": true,
         "last_signal": "damage",
-        "last_update_ms": 37161,
+        "last_update_ms": 179386,
         "latest": {
-          "action_frame": 8,
-          "hitbox_index": 2,
-          "hurtbox_index": 7,
+          "action_frame": 5,
+          "hitbox_index": 0,
+          "hurtbox_index": 8,
           "predicted_touch": false,
           "samples": 1,
           "signal": "damage",
-          "surface_gap": 0.21280168536223343,
-          "target_char_id": 14,
+          "surface_gap": 0.0,
+          "target_char_id": 13,
           "truth": false,
-          "updated_ms": 37161
+          "updated_ms": 179386
         },
-        "ruler_mismatches": 4,
-        "truth_events": 4,
+        "ruler_mismatches": 5,
+        "truth_events": 5,
         "unresolved_events": 0,
         "version": 2,
         "witnesses": [
+          {
+            "action_frame": 5,
+            "confidence": "geometry_overlap",
+            "hitbox_index": 0,
+            "hurtbox_index": 8,
+            "last_seen_ms": 179386,
+            "local_x": 0.30710411071777344,
+            "local_y": 0.8348382711410522,
+            "local_z": 0.0,
+            "mismatch_count": 1,
+            "overlap": 0.2502002356945807,
+            "predicted_touch_last": false,
+            "radius": 0.25,
+            "samples": 1,
+            "signal": "damage",
+            "surface_gap": 0.0,
+            "target_char_id": 13,
+            "truth": false
+          },
           {
             "action_frame": 8,
             "confidence": "nearest_geometry",
@@ -14251,7 +14936,7 @@
       "tip_radius": 0.25,
       "tip_y_from_start": 0.08036208152770996,
       "tip_z_from_start": 0.0,
-      "updated_ms": 37161,
+      "updated_ms": 179386,
       "vertical_envelope": {
         "lower_active_frame": 12,
         "lower_forward_from_start": 0.7092475891113281,
@@ -14279,6 +14964,49 @@
         "pips": 0
       },
       "char_id": 1,
+      "contact_audit": {
+        "confirmed_events": 1,
+        "last_mismatch": false,
+        "last_signal": "damage",
+        "last_update_ms": 178127,
+        "latest": {
+          "action_frame": 7,
+          "hitbox_index": 2,
+          "hurtbox_index": 7,
+          "predicted_touch": true,
+          "samples": 1,
+          "signal": "damage",
+          "surface_gap": 0.0,
+          "target_char_id": 13,
+          "truth": false,
+          "updated_ms": 178127
+        },
+        "ruler_mismatches": 0,
+        "truth_events": 1,
+        "unresolved_events": 0,
+        "version": 2,
+        "witnesses": [
+          {
+            "action_frame": 7,
+            "confidence": "geometry_overlap",
+            "hitbox_index": 2,
+            "hurtbox_index": 7,
+            "last_seen_ms": 178127,
+            "local_x": 0.19742870330810547,
+            "local_y": 1.3265339136123657,
+            "local_z": 0.0,
+            "mismatch_count": 0,
+            "overlap": 0.44609295717782027,
+            "predicted_touch_last": true,
+            "radius": 0.3199999928474426,
+            "samples": 1,
+            "signal": "damage",
+            "surface_gap": 0.0,
+            "target_char_id": 13,
+            "truth": false
+          }
+        ]
+      },
       "display_mode": "ground_ruler",
       "dynamic_sweep": {
         "frame_count": 3,
@@ -14410,7 +15138,7 @@
       "tip_radius": 0.3199999928474426,
       "tip_y_from_start": 1.6223359107971191,
       "tip_z_from_start": 0.0,
-      "updated_ms": 10499,
+      "updated_ms": 178127,
       "vertical_envelope": {
         "lower_active_frame": 10,
         "lower_forward_from_start": -0.35867464542388916,
@@ -14578,6 +15306,49 @@
         "pips": 0
       },
       "char_id": 1,
+      "contact_audit": {
+        "confirmed_events": 1,
+        "last_mismatch": false,
+        "last_signal": "damage",
+        "last_update_ms": 192184,
+        "latest": {
+          "action_frame": 23,
+          "hitbox_index": 0,
+          "hurtbox_index": 3,
+          "predicted_touch": true,
+          "samples": 1,
+          "signal": "damage",
+          "surface_gap": 0.2348913139869494,
+          "target_char_id": 13,
+          "truth": false,
+          "updated_ms": 192184
+        },
+        "ruler_mismatches": 0,
+        "truth_events": 1,
+        "unresolved_events": 1,
+        "version": 2,
+        "witnesses": [
+          {
+            "action_frame": 23,
+            "confidence": "nearest_geometry",
+            "hitbox_index": 0,
+            "hurtbox_index": 3,
+            "last_seen_ms": 192184,
+            "local_x": 1.233034610748291,
+            "local_y": 1.7963411808013916,
+            "local_z": 0.0,
+            "mismatch_count": 0,
+            "overlap": 0.0,
+            "predicted_touch_last": true,
+            "radius": 0.25,
+            "samples": 1,
+            "signal": "damage",
+            "surface_gap": 0.2348913139869494,
+            "target_char_id": 13,
+            "truth": false
+          }
+        ]
+      },
       "display_mode": "ground_ruler",
       "dynamic_sweep": {
         "frame_count": 4,
@@ -14737,7 +15508,7 @@
       "tip_radius": 0.25,
       "tip_y_from_start": 1.7963544130325317,
       "tip_z_from_start": 0.0,
-      "updated_ms": 11162,
+      "updated_ms": 192184,
       "vertical_envelope": {
         "lower_active_frame": 25,
         "lower_forward_from_start": 1.406719833612442,
@@ -14766,27 +15537,46 @@
       },
       "char_id": 1,
       "contact_audit": {
-        "confirmed_events": 1,
+        "confirmed_events": 3,
         "last_mismatch": false,
         "last_signal": "damage",
-        "last_update_ms": 39570,
+        "last_update_ms": 180401,
         "latest": {
           "action_frame": 6,
           "hitbox_index": 1,
-          "hurtbox_index": 5,
+          "hurtbox_index": 7,
           "predicted_touch": true,
-          "samples": 1,
+          "samples": 2,
           "signal": "damage",
           "surface_gap": 0.0,
-          "target_char_id": 14,
-          "truth": false,
-          "updated_ms": 39570
+          "target_char_id": 13,
+          "truth": true,
+          "updated_ms": 180401
         },
         "ruler_mismatches": 0,
-        "truth_events": 1,
+        "truth_events": 3,
         "unresolved_events": 0,
         "version": 2,
         "witnesses": [
+          {
+            "action_frame": 6,
+            "confidence": "geometry_overlap",
+            "hitbox_index": 1,
+            "hurtbox_index": 7,
+            "last_seen_ms": 180401,
+            "local_x": 0.4822988510131836,
+            "local_y": 1.6155281066894531,
+            "local_z": 0.0,
+            "mismatch_count": 0,
+            "overlap": 0.4755245807167448,
+            "predicted_touch_last": true,
+            "radius": 0.3199999928474426,
+            "samples": 2,
+            "signal": "damage",
+            "surface_gap": 0.0,
+            "target_char_id": 13,
+            "truth": true
+          },
           {
             "action_frame": 6,
             "confidence": "geometry_overlap",
@@ -14883,7 +15673,7 @@
       "tip_radius": 0.3199999928474426,
       "tip_y_from_start": 1.5242805480957031,
       "tip_z_from_start": 0.0,
-      "updated_ms": 39570,
+      "updated_ms": 180401,
       "vertical_envelope": {
         "lower_active_frame": 6,
         "lower_forward_from_start": 0.13563251495361328,
@@ -14901,8 +15691,223 @@
       },
       "vertical_geometry_source": "full_active_envelope"
     },
+    "1:307": {
+      "advance_at_tip": 0.5540256500244141,
+      "anchor": "fighter_root",
+      "calibration": {
+        "false_negative_hits": 0,
+        "false_positive_adjustments": 0,
+        "false_positive_streak": 0,
+        "pips": 0
+      },
+      "char_id": 1,
+      "display_mode": "ground_ruler",
+      "dynamic_sweep": {
+        "frame_count": 5,
+        "frames": [
+          {
+            "frame": 1,
+            "root": [
+              0.5540256500244141,
+              0.0,
+              0.0
+            ],
+            "shapes": [
+              [
+                0.40259885787963867,
+                1.0961867570877075,
+                0.0,
+                0.3199999928474426
+              ],
+              [
+                -0.39800500869750977,
+                1.140087366104126,
+                0.0,
+                0.3199999928474426
+              ],
+              [
+                -0.1194314956665039,
+                0.691379189491272,
+                0.0,
+                0.41999998688697815
+              ]
+            ]
+          },
+          {
+            "frame": 2,
+            "root": [
+              -1.541773796081543,
+              0.0,
+              0.0
+            ],
+            "shapes": [
+              [
+                0.38544225692749023,
+                0.9651512503623962,
+                0.0,
+                0.3199999928474426
+              ],
+              [
+                -0.28776097297668457,
+                1.3146212100982666,
+                0.0,
+                0.3199999928474426
+              ],
+              [
+                -0.2570282220840454,
+                0.786613941192627,
+                0.0,
+                0.41999998688697815
+              ]
+            ]
+          },
+          {
+            "frame": 3,
+            "root": [
+              -1.291773796081543,
+              0.0,
+              0.0
+            ],
+            "shapes": [
+              [
+                0.3554105758666992,
+                0.9650939106941223,
+                0.0,
+                0.3199999928474426
+              ],
+              [
+                -0.31717824935913086,
+                1.3161002397537231,
+                0.0,
+                0.3199999928474426
+              ],
+              [
+                -0.28711676597595215,
+                0.7867141366004944,
+                0.0,
+                0.41999998688697815
+              ]
+            ]
+          },
+          {
+            "frame": 4,
+            "root": [
+              -0.7017738819122314,
+              0.0,
+              0.0
+            ],
+            "shapes": [
+              [
+                0.2953462600708008,
+                0.9649782180786133,
+                0.0,
+                0.3199999928474426
+              ],
+              [
+                -0.3759615421295166,
+                1.3190524578094482,
+                0.0,
+                0.3199999928474426
+              ],
+              [
+                -0.34729528427124023,
+                0.7869205474853516,
+                0.0,
+                0.41999998688697815
+              ]
+            ]
+          },
+          {
+            "frame": 5,
+            "root": [
+              0.00822591781616211,
+              0.0,
+              0.0
+            ],
+            "shapes": [
+              [
+                0.23527932167053223,
+                0.9648656845092773,
+                0.0,
+                0.3199999928474426
+              ],
+              [
+                -0.4346933364868164,
+                1.3220031261444092,
+                0.0,
+                0.3199999928474426
+              ],
+              [
+                -0.4074709415435791,
+                0.7871217727661133,
+                0.0,
+                0.41999998688697815
+              ]
+            ]
+          }
+        ],
+        "shape_count": 15,
+        "version": 2
+      },
+      "horizontal_envelope": {
+        "active_frame": 1,
+        "advance_at_tip": 0.5540256500244141,
+        "reach_from_start": 1.2766245007514954,
+        "shape_index": 0,
+        "tip_center_from_active_root": 0.40259885787963867,
+        "tip_center_from_start": 0.9566245079040527,
+        "tip_radius": 0.3199999928474426,
+        "tip_y_from_start": 1.0961867570877075,
+        "tip_z_from_start": 0.0,
+        "version": 1
+      },
+      "last_sample": {
+        "active_root": [
+          4.289682865142822,
+          0.0,
+          0.0
+        ],
+        "advance_at_tip": 0.5540256500244141,
+        "reach_from_start": 1.2766245007514954,
+        "start_root": [
+          3.735657215118408,
+          0.0,
+          0.0
+        ],
+        "tip_center_from_active_root": 0.40259885787963867
+      },
+      "move_id": 307,
+      "move_kind": "ground_special",
+      "move_name": "Bird Shoot A",
+      "profile_schema": 5,
+      "reach_from_start": 1.2766245007514954,
+      "ruler_geometry_source": "max_horizontal_active_envelope",
+      "samples": 1,
+      "tip_center_from_active_root": 0.40259885787963867,
+      "tip_center_from_start": 0.9566245079040527,
+      "tip_radius": 0.3199999928474426,
+      "tip_y_from_start": 1.0961867570877075,
+      "tip_z_from_start": 0.0,
+      "updated_ms": 128802,
+      "vertical_envelope": {
+        "lower_active_frame": 1,
+        "lower_forward_from_start": 0.43459415435791016,
+        "lower_radius": 0.41999998688697815,
+        "lower_shape_index": 2,
+        "lower_y_from_start": 0.2713792026042938,
+        "lower_z_from_start": 0.0,
+        "upper_active_frame": 5,
+        "upper_forward_from_start": -0.4264674186706543,
+        "upper_radius": 0.3199999928474426,
+        "upper_shape_index": 1,
+        "upper_y_from_start": 1.6420031189918518,
+        "upper_z_from_start": 0.0,
+        "version": 1
+      },
+      "vertical_geometry_source": "full_active_envelope"
+    },
     "1:308": {
-      "advance_at_tip": 1.4746651649475098,
+      "advance_at_tip": 1.7374815940856934,
       "anchor": "fighter_root",
       "calibration": {
         "false_negative_hits": 0,
@@ -14912,27 +15917,141 @@
       },
       "char_id": 1,
       "contact_audit": {
-        "confirmed_events": 1,
+        "confirmed_events": 7,
         "last_mismatch": true,
         "last_signal": "damage",
-        "last_update_ms": 34621,
+        "last_update_ms": 177078,
         "latest": {
-          "action_frame": 15,
+          "action_frame": 17,
           "hitbox_index": 0,
           "hurtbox_index": 10,
           "predicted_touch": false,
           "samples": 1,
           "signal": "damage",
-          "surface_gap": 0.050997522946101825,
-          "target_char_id": 14,
+          "surface_gap": 0.14311380296168164,
+          "target_char_id": 13,
           "truth": false,
-          "updated_ms": 34621
+          "updated_ms": 177078
         },
-        "ruler_mismatches": 1,
-        "truth_events": 1,
+        "ruler_mismatches": 7,
+        "truth_events": 7,
         "unresolved_events": 0,
         "version": 2,
         "witnesses": [
+          {
+            "action_frame": 17,
+            "confidence": "nearest_geometry",
+            "hitbox_index": 0,
+            "hurtbox_index": 10,
+            "last_seen_ms": 177078,
+            "local_x": 1.1495709419250488,
+            "local_y": 1.8140230178833008,
+            "local_z": 0.0,
+            "mismatch_count": 1,
+            "overlap": 0.0,
+            "predicted_touch_last": false,
+            "radius": 0.3199999928474426,
+            "samples": 1,
+            "signal": "damage",
+            "surface_gap": 0.14311380296168164,
+            "target_char_id": 13,
+            "truth": false
+          },
+          {
+            "action_frame": 13,
+            "confidence": "geometry_overlap",
+            "hitbox_index": 0,
+            "hurtbox_index": 12,
+            "last_seen_ms": 132935,
+            "local_x": 0.732125997543335,
+            "local_y": 1.5145753622055054,
+            "local_z": 0.0,
+            "mismatch_count": 1,
+            "overlap": 0.2472994909100218,
+            "predicted_touch_last": false,
+            "radius": 0.3199999928474426,
+            "samples": 1,
+            "signal": "damage",
+            "surface_gap": 0.0,
+            "target_char_id": 12,
+            "truth": false
+          },
+          {
+            "action_frame": 16,
+            "confidence": "geometry_overlap",
+            "hitbox_index": 0,
+            "hurtbox_index": 12,
+            "last_seen_ms": 121789,
+            "local_x": 0.9843654632568359,
+            "local_y": 1.7240933179855347,
+            "local_z": 0.0,
+            "mismatch_count": 1,
+            "overlap": 0.0,
+            "predicted_touch_last": false,
+            "radius": 0.3199999928474426,
+            "samples": 1,
+            "signal": "damage",
+            "surface_gap": 0.0058519218203310075,
+            "target_char_id": 12,
+            "truth": false
+          },
+          {
+            "action_frame": 16,
+            "confidence": "nearest_geometry",
+            "hitbox_index": 0,
+            "hurtbox_index": 14,
+            "last_seen_ms": 121583,
+            "local_x": 0.9843654632568359,
+            "local_y": 1.7240933179855347,
+            "local_z": 0.0,
+            "mismatch_count": 1,
+            "overlap": 0.0,
+            "predicted_touch_last": false,
+            "radius": 0.3199999928474426,
+            "samples": 1,
+            "signal": "impact",
+            "surface_gap": 0.28454618634167295,
+            "target_char_id": 12,
+            "truth": false
+          },
+          {
+            "action_frame": 13,
+            "confidence": "geometry_overlap",
+            "hitbox_index": 0,
+            "hurtbox_index": 0,
+            "last_seen_ms": 111283,
+            "local_x": 0.7321267127990723,
+            "local_y": 1.5145753622055054,
+            "local_z": 0.0,
+            "mismatch_count": 1,
+            "overlap": 0.07674710105699656,
+            "predicted_touch_last": false,
+            "radius": 0.3199999928474426,
+            "samples": 1,
+            "signal": "damage",
+            "surface_gap": 0.0,
+            "target_char_id": 12,
+            "truth": false
+          },
+          {
+            "action_frame": 13,
+            "confidence": "nearest_geometry",
+            "hitbox_index": 2,
+            "hurtbox_index": 8,
+            "last_seen_ms": 111126,
+            "local_x": 0.26633548736572266,
+            "local_y": 1.0374687910079956,
+            "local_z": 0.0,
+            "mismatch_count": 1,
+            "overlap": 0.0,
+            "predicted_touch_last": false,
+            "radius": 0.41999998688697815,
+            "samples": 1,
+            "signal": "impact",
+            "surface_gap": 0.22472767052736609,
+            "target_char_id": 12,
+            "truth": false
+          },
           {
             "action_frame": 15,
             "confidence": "nearest_geometry",
@@ -14956,12 +16075,12 @@
       },
       "display_mode": "ground_ruler",
       "dynamic_sweep": {
-        "frame_count": 10,
+        "frame_count": 7,
         "frames": [
           {
-            "frame": 13,
+            "frame": 1,
             "root": [
-              0.3611016273498535,
+              0.40830230712890625,
               0.12999999523162842,
               0.0
             ],
@@ -14987,49 +16106,49 @@
             ]
           },
           {
-            "frame": 15,
+            "frame": 2,
             "root": [
-              0.5461015701293945,
-              0.2799999713897705,
+              0.49230241775512695,
+              0.19999998807907104,
               0.0
             ],
             "shapes": [
               [
-                0.33725976943969727,
-                1.3641650676727295,
+                0.3541417121887207,
+                1.3743709921836853,
                 0.0,
                 0.3199999928474426
               ],
               [
-                -0.3464045524597168,
-                1.3971529006958008,
+                -0.32950782775878906,
+                1.4055853486061096,
                 0.0,
                 0.3199999928474426
               ],
               [
-                -0.1290268898010254,
-                0.8875131607055664,
+                -0.11189651489257812,
+                0.8974907994270325,
                 0.0,
                 0.41999998688697815
               ]
             ]
           },
           {
-            "frame": 16,
+            "frame": 3,
             "root": [
-              0.6641016006469727,
+              0.7113022804260254,
               0.3699999749660492,
               0.0
             ],
             "shapes": [
               [
-                0.3202633857727051,
+                0.3202638626098633,
                 1.3540933430194855,
                 0.0,
                 0.3199999928474426
               ],
               [
-                -0.363436222076416,
+                -0.3634357452392578,
                 1.3888024389743805,
                 0.0,
                 0.3199999928474426
@@ -15043,83 +16162,27 @@
             ]
           },
           {
-            "frame": 18,
+            "frame": 4,
             "root": [
-              0.8916049003601074,
-              0.5799999833106995,
-              0.0
-            ],
-            "shapes": [
-              [
-                0.3457679748535156,
-                1.333952009677887,
-                0.0,
-                0.3199999928474426
-              ],
-              [
-                -0.33796119689941406,
-                1.3721129298210144,
-                0.0,
-                0.3199999928474426
-              ],
-              [
-                -0.12092781066894531,
-                0.857649028301239,
-                0.0,
-                0.41999998688697815
-              ]
-            ]
-          },
-          {
-            "frame": 20,
-            "root": [
-              1.0040416717529297,
-              0.8299999833106995,
-              0.0
-            ],
-            "shapes": [
-              [
-                0.38877344131469727,
-                1.3138083815574646,
-                0.0,
-                0.3199999928474426
-              ],
-              [
-                -0.2949209213256836,
-                1.355444848537445,
-                0.0,
-                0.3199999928474426
-              ],
-              [
-                -0.07819700241088867,
-                0.837742030620575,
-                0.0,
-                0.41999998688697815
-              ]
-            ]
-          },
-          {
-            "frame": 22,
-            "root": [
-              1.1041951179504395,
+              1.5288033485412598,
               1.1200000047683716,
               0.0
             ],
             "shapes": [
               [
-                0.3850517272949219,
+                0.32866573333740234,
                 1.2936655282974243,
                 0.0,
                 0.3199999928474426
               ],
               [
-                -0.2985701560974121,
+                -0.35495615005493164,
                 1.338804841041565,
                 0.0,
                 0.3199999928474426
               ],
               [
-                -0.08218193054199219,
+                -0.13856792449951172,
                 0.8178319931030273,
                 0.0,
                 0.41999998688697815
@@ -15127,111 +16190,83 @@
             ]
           },
           {
-            "frame": 23,
+            "frame": 5,
             "root": [
-              1.1731791496276855,
-              1.2799999713897705,
+              1.7374815940856934,
+              1.4500000476837158,
               0.0
             ],
             "shapes": [
               [
-                0.36929988861083984,
-                1.283592700958252,
+                0.35684776306152344,
+                1.2735202312469482,
                 0.0,
                 0.3199999928474426
               ],
               [
-                -0.31424903869628906,
-                1.3304827213287354,
+                -0.3266124725341797,
+                1.3221626281738281,
                 0.0,
                 0.3199999928474426
               ],
               [
-                -0.09807205200195312,
-                0.8078813552856445,
+                -0.11065673828125,
+                0.7979269027709961,
                 0.0,
                 0.41999998688697815
               ]
             ]
           },
           {
-            "frame": 25,
+            "frame": 6,
             "root": [
-              1.4129414558410645,
-              1.630000114440918,
+              1.7374815940856934,
+              1.820000171661377,
               0.0
             ],
             "shapes": [
               [
-                0.2955493927001953,
-                1.26344895362854,
+                0.4849252700805664,
+                1.2533764839172363,
                 0.0,
                 0.3199999928474426
               ],
               [
-                -0.3877840042114258,
-                1.3138208389282227,
+                -0.19830894470214844,
+                1.3055202960968018,
                 0.0,
                 0.3199999928474426
               ],
               [
-                -0.17208385467529297,
-                0.7879724502563477,
+                0.01716136932373047,
+                0.7780182361602783,
                 0.0,
                 0.41999998688697815
               ]
             ]
           },
           {
-            "frame": 27,
+            "frame": 7,
             "root": [
-              1.4746651649475098,
-              2.0200002193450928,
-              0.0
-            ],
-            "shapes": [
-              [
-                0.47232532501220703,
-                1.2433016300201416,
-                0.0,
-                0.3199999928474426
-              ],
-              [
-                -0.21074771881103516,
-                1.2971885204315186,
-                0.0,
-                0.3199999928474426
-              ],
-              [
-                0.004425048828125,
-                0.7680683135986328,
-                0.0,
-                0.41999998688697815
-              ]
-            ]
-          },
-          {
-            "frame": 28,
-            "root": [
-              1.4746651649475098,
+              1.7374815940856934,
               2.2300002574920654,
               0.0
             ],
             "shapes": [
               [
-                0.5023689270019531,
+                0.518284797668457,
                 1.233229160308838,
                 0.0,
                 0.3199999928474426
               ],
               [
-                -0.180572509765625,
+                -0.1646575927734375,
                 1.2888896465301514,
                 0.0,
                 0.3199999928474426
               ],
               [
-                0.034338951110839844,
+                0.05025482177734375,
                 0.7581148147583008,
                 0.0,
                 0.41999998688697815
@@ -15239,16 +16274,16 @@
             ]
           }
         ],
-        "shape_count": 30,
+        "shape_count": 21,
         "version": 2
       },
       "horizontal_envelope": {
-        "active_frame": 28,
-        "advance_at_tip": 1.4746651649475098,
-        "reach_from_start": 2.2970340847969055,
+        "active_frame": 7,
+        "advance_at_tip": 1.7374815940856934,
+        "reach_from_start": 2.575766384601593,
         "shape_index": 0,
-        "tip_center_from_active_root": 0.5023689270019531,
-        "tip_center_from_start": 1.977034091949463,
+        "tip_center_from_active_root": 0.518284797668457,
+        "tip_center_from_start": 2.2557663917541504,
         "tip_radius": 0.3199999928474426,
         "tip_y_from_start": 3.4632294178009033,
         "tip_z_from_start": 0.0,
@@ -15273,27 +16308,603 @@
       "move_kind": "ground_special",
       "move_name": "Bird Shoot B",
       "profile_schema": 5,
-      "reach_from_start": 2.2970340847969055,
+      "reach_from_start": 2.575766384601593,
       "ruler_geometry_source": "max_horizontal_active_envelope",
       "samples": 1,
-      "tip_center_from_active_root": 0.5023689270019531,
-      "tip_center_from_start": 1.977034091949463,
+      "tip_center_from_active_root": 0.518284797668457,
+      "tip_center_from_start": 2.2557663917541504,
       "tip_radius": 0.3199999928474426,
       "tip_y_from_start": 3.4632294178009033,
       "tip_z_from_start": 0.0,
-      "updated_ms": 34621,
+      "updated_ms": 177946,
       "vertical_envelope": {
-        "lower_active_frame": 13,
-        "lower_forward_from_start": 0.26633548736572266,
+        "lower_active_frame": 1,
+        "lower_forward_from_start": 0.3135361671447754,
         "lower_radius": 0.41999998688697815,
         "lower_shape_index": 2,
         "lower_y_from_start": 0.6174688041210175,
         "lower_z_from_start": 0.0,
-        "upper_active_frame": 28,
-        "upper_forward_from_start": 1.2940926551818848,
+        "upper_active_frame": 7,
+        "upper_forward_from_start": 1.5728240013122559,
         "upper_radius": 0.3199999928474426,
         "upper_shape_index": 1,
         "upper_y_from_start": 3.8388898968696594,
+        "upper_z_from_start": 0.0,
+        "version": 1
+      },
+      "vertical_geometry_source": "full_active_envelope"
+    },
+    "1:309": {
+      "advance_at_tip": -0.046142578125,
+      "anchor": "fighter_root",
+      "calibration": {
+        "false_negative_hits": 0,
+        "false_positive_adjustments": 0,
+        "false_positive_streak": 0,
+        "pips": 0
+      },
+      "char_id": 1,
+      "display_mode": "ground_ruler",
+      "dynamic_sweep": {
+        "frame_count": 8,
+        "frames": [
+          {
+            "frame": 1,
+            "root": [
+              -0.046142578125,
+              0.22499999403953552,
+              0.0
+            ],
+            "shapes": [
+              [
+                -0.07156944274902344,
+                1.6502536833286285,
+                0.0,
+                0.28999999165534973
+              ],
+              [
+                -0.48185300827026367,
+                0.9428987801074982,
+                0.0,
+                0.25
+              ],
+              [
+                -0.012694835662841797,
+                1.0706748068332672,
+                0.0,
+                0.41999998688697815
+              ]
+            ]
+          },
+          {
+            "frame": 2,
+            "root": [
+              -0.046142578125,
+              0.4699999988079071,
+              0.0
+            ],
+            "shapes": [
+              [
+                -0.07175207138061523,
+                1.6402826607227325,
+                0.0,
+                0.28999999165534973
+              ],
+              [
+                -0.4799685478210449,
+                0.9319993555545807,
+                0.0,
+                0.25
+              ],
+              [
+                -0.012694835662841797,
+                1.0606748163700104,
+                0.0,
+                0.41999998688697815
+              ]
+            ]
+          },
+          {
+            "frame": 3,
+            "root": [
+              -0.046142578125,
+              0.7350000143051147,
+              0.0
+            ],
+            "shapes": [
+              [
+                -0.0722346305847168,
+                1.6302281618118286,
+                0.0,
+                0.28999999165534973
+              ],
+              [
+                -0.47870397567749023,
+                0.9212131500244141,
+                0.0,
+                0.25
+              ],
+              [
+                -0.012694835662841797,
+                1.0506747961044312,
+                0.0,
+                0.41999998688697815
+              ]
+            ]
+          },
+          {
+            "frame": 4,
+            "root": [
+              -0.046142578125,
+              1.0199999809265137,
+              0.0
+            ],
+            "shapes": [
+              [
+                -0.07251453399658203,
+                1.6202049255371094,
+                0.0,
+                0.28999999165534973
+              ],
+              [
+                -0.477602481842041,
+                0.910629391670227,
+                0.0,
+                0.25
+              ],
+              [
+                -0.012694835662841797,
+                1.0406746864318848,
+                0.0,
+                0.41999998688697815
+              ]
+            ]
+          },
+          {
+            "frame": 5,
+            "root": [
+              -0.046142578125,
+              1.3249999284744263,
+              0.0
+            ],
+            "shapes": [
+              [
+                -0.0729970932006836,
+                1.610159993171692,
+                0.0,
+                0.28999999165534973
+              ],
+              [
+                -0.4763145446777344,
+                0.899814248085022,
+                0.0,
+                0.25
+              ],
+              [
+                -0.012694835662841797,
+                1.0306748151779175,
+                0.0,
+                0.41999998688697815
+              ]
+            ]
+          },
+          {
+            "frame": 6,
+            "root": [
+              -0.046142578125,
+              1.8199998140335083,
+              0.0
+            ],
+            "shapes": [
+              [
+                -0.07355880737304688,
+                1.5951546430587769,
+                0.0,
+                0.28999999165534973
+              ],
+              [
+                -0.474151611328125,
+                0.8835610151290894,
+                0.0,
+                0.25
+              ],
+              [
+                -0.012694835662841797,
+                1.0156749486923218,
+                0.0,
+                0.41999998688697815
+              ]
+            ]
+          },
+          {
+            "frame": 7,
+            "root": [
+              -0.046142578125,
+              2.174999713897705,
+              0.0
+            ],
+            "shapes": [
+              [
+                -0.07438182830810547,
+                1.5851163864135742,
+                0.0,
+                0.28999999165534973
+              ],
+              [
+                -0.4727005958557129,
+                0.8728024959564209,
+                0.0,
+                0.25
+              ],
+              [
+                -0.012694835662841797,
+                1.0056748390197754,
+                0.0,
+                0.41999998688697815
+              ]
+            ]
+          },
+          {
+            "frame": 8,
+            "root": [
+              -0.046142578125,
+              2.3999996185302734,
+              0.0
+            ],
+            "shapes": [
+              [
+                -0.0746774673461914,
+                1.7250909805297852,
+                0.0,
+                0.28999999165534973
+              ],
+              [
+                -0.47161436080932617,
+                1.0122349262237549,
+                0.0,
+                0.25
+              ],
+              [
+                -0.012694835662841797,
+                1.145674705505371,
+                0.0,
+                0.41999998688697815
+              ]
+            ]
+          }
+        ],
+        "shape_count": 24,
+        "version": 2
+      },
+      "horizontal_envelope": {
+        "active_frame": 1,
+        "advance_at_tip": -0.046142578125,
+        "reach_from_start": 0.36116257309913635,
+        "shape_index": 2,
+        "tip_center_from_active_root": -0.012694835662841797,
+        "tip_center_from_start": -0.0588374137878418,
+        "tip_radius": 0.41999998688697815,
+        "tip_y_from_start": 1.2956748008728027,
+        "tip_z_from_start": 0.0,
+        "version": 1
+      },
+      "last_sample": {
+        "active_root": [
+          5.793044090270996,
+          0.22499999403953552,
+          0.0
+        ],
+        "advance_at_tip": -0.046142578125,
+        "reach_from_start": 0.36116257309913635,
+        "start_root": [
+          5.839186668395996,
+          0.0,
+          0.0
+        ],
+        "tip_center_from_active_root": -0.012694835662841797
+      },
+      "move_id": 309,
+      "move_kind": "ground_special",
+      "move_name": "Bird Shoot C",
+      "profile_schema": 5,
+      "reach_from_start": 0.36116257309913635,
+      "ruler_geometry_source": "max_horizontal_active_envelope",
+      "samples": 1,
+      "tip_center_from_active_root": -0.012694835662841797,
+      "tip_center_from_start": -0.0588374137878418,
+      "tip_radius": 0.41999998688697815,
+      "tip_y_from_start": 1.2956748008728027,
+      "tip_z_from_start": 0.0,
+      "updated_ms": 124727,
+      "vertical_envelope": {
+        "lower_active_frame": 1,
+        "lower_forward_from_start": -0.0588374137878418,
+        "lower_radius": 0.41999998688697815,
+        "lower_shape_index": 2,
+        "lower_y_from_start": 0.8756748139858246,
+        "lower_z_from_start": 0.0,
+        "upper_active_frame": 8,
+        "upper_forward_from_start": -0.1208200454711914,
+        "upper_radius": 0.28999999165534973,
+        "upper_shape_index": 0,
+        "upper_y_from_start": 4.415090590715408,
+        "upper_z_from_start": 0.0,
+        "version": 1
+      },
+      "vertical_geometry_source": "full_active_envelope"
+    },
+    "1:326": {
+      "advance_at_tip": 2.0455081462860107,
+      "anchor": "fighter_root",
+      "calibration": {
+        "false_negative_hits": 0,
+        "false_positive_adjustments": 0,
+        "false_positive_streak": 0,
+        "pips": 0
+      },
+      "char_id": 1,
+      "contact_audit": {
+        "confirmed_events": 2,
+        "last_mismatch": false,
+        "last_signal": "damage",
+        "last_update_ms": 198074,
+        "latest": {
+          "action_frame": 16,
+          "hitbox_index": 0,
+          "hurtbox_index": 3,
+          "predicted_touch": true,
+          "samples": 1,
+          "signal": "damage",
+          "surface_gap": 0.09954777083783684,
+          "target_char_id": 13,
+          "truth": false,
+          "updated_ms": 198074
+        },
+        "ruler_mismatches": 0,
+        "truth_events": 2,
+        "unresolved_events": 0,
+        "version": 2,
+        "witnesses": [
+          {
+            "action_frame": 16,
+            "confidence": "nearest_geometry",
+            "hitbox_index": 0,
+            "hurtbox_index": 3,
+            "last_seen_ms": 198074,
+            "local_x": 1.0554752349853516,
+            "local_y": 0.9652086496353149,
+            "local_z": 0.0,
+            "mismatch_count": 0,
+            "overlap": 0.0,
+            "predicted_touch_last": true,
+            "radius": 0.3199999928474426,
+            "samples": 1,
+            "signal": "damage",
+            "surface_gap": 0.09954777083783684,
+            "target_char_id": 13,
+            "truth": false
+          },
+          {
+            "action_frame": 16,
+            "confidence": "geometry_overlap",
+            "hitbox_index": 0,
+            "hurtbox_index": 4,
+            "last_seen_ms": 198053,
+            "local_x": 1.0554752349853516,
+            "local_y": 0.9652086496353149,
+            "local_z": 0.0,
+            "mismatch_count": 0,
+            "overlap": 0.0,
+            "predicted_touch_last": true,
+            "radius": 0.3199999928474426,
+            "samples": 1,
+            "signal": "impact",
+            "surface_gap": 0.029942256588293525,
+            "target_char_id": 13,
+            "truth": false
+          }
+        ]
+      },
+      "display_mode": "ground_ruler",
+      "dynamic_sweep": {
+        "frame_count": 5,
+        "frames": [
+          {
+            "frame": 1,
+            "root": [
+              0.31000280380249023,
+              0.0,
+              0.0
+            ],
+            "shapes": [
+              [
+                0.45479893684387207,
+                1.02248215675354,
+                0.0,
+                0.3199999928474426
+              ],
+              [
+                -0.30903005599975586,
+                1.242625117301941,
+                0.0,
+                0.3199999928474426
+              ],
+              [
+                -0.14571285247802734,
+                0.7360052466392517,
+                0.0,
+                0.41999998688697815
+              ]
+            ]
+          },
+          {
+            "frame": 2,
+            "root": [
+              0.45000267028808594,
+              0.0,
+              0.0
+            ],
+            "shapes": [
+              [
+                0.4655027389526367,
+                0.9652676582336426,
+                0.0,
+                0.3199999928474426
+              ],
+              [
+                -0.2088775634765625,
+                1.3116614818572998,
+                0.0,
+                0.3199999928474426
+              ],
+              [
+                -0.17683076858520508,
+                0.7863809466362,
+                0.0,
+                0.41999998688697815
+              ]
+            ]
+          },
+          {
+            "frame": 3,
+            "root": [
+              0.6150026321411133,
+              0.0,
+              0.0
+            ],
+            "shapes": [
+              [
+                0.4404726028442383,
+                0.9652086496353149,
+                0.0,
+                0.3199999928474426
+              ],
+              [
+                -0.23332595825195312,
+                1.313143253326416,
+                0.0,
+                0.3199999928474426
+              ],
+              [
+                -0.2019214630126953,
+                0.7864865660667419,
+                0.0,
+                0.41999998688697815
+              ]
+            ]
+          },
+          {
+            "frame": 4,
+            "root": [
+              1.4408087730407715,
+              0.0,
+              0.0
+            ],
+            "shapes": [
+              [
+                0.3672947883605957,
+                0.9649782180786133,
+                0.0,
+                0.3199999928474426
+              ],
+              [
+                -0.3040130138397217,
+                1.3190524578094482,
+                0.0,
+                0.3199999928474426
+              ],
+              [
+                -0.2753286361694336,
+                0.7868930697441101,
+                0.0,
+                0.41999998688697815
+              ]
+            ]
+          },
+          {
+            "frame": 5,
+            "root": [
+              2.0455081462860107,
+              0.0,
+              0.0
+            ],
+            "shapes": [
+              [
+                0.29027843475341797,
+                0.9648656845092773,
+                0.0,
+                0.3199999928474426
+              ],
+              [
+                -0.37969422340393066,
+                1.3220032453536987,
+                0.0,
+                0.3199999928474426
+              ],
+              [
+                -0.35245370864868164,
+                0.787094235420227,
+                0.0,
+                0.41999998688697815
+              ]
+            ]
+          }
+        ],
+        "shape_count": 15,
+        "version": 2
+      },
+      "horizontal_envelope": {
+        "active_frame": 5,
+        "advance_at_tip": 2.0455081462860107,
+        "reach_from_start": 2.6557865738868713,
+        "shape_index": 0,
+        "tip_center_from_active_root": 0.29027843475341797,
+        "tip_center_from_start": 2.3357865810394287,
+        "tip_radius": 0.3199999928474426,
+        "tip_y_from_start": 0.9648656845092773,
+        "tip_z_from_start": 0.0,
+        "version": 1
+      },
+      "last_sample": {
+        "active_root": [
+          6.796189308166504,
+          1.71722412109375,
+          0.0
+        ],
+        "advance_at_tip": 1.703810691833496,
+        "reach_from_start": 2.3140891194343567,
+        "start_root": [
+          8.5,
+          1.71722412109375,
+          0.0
+        ],
+        "tip_center_from_active_root": 0.29027843475341797
+      },
+      "move_id": 326,
+      "move_kind": "air_special",
+      "move_name": "Air Bird Shoot A",
+      "profile_schema": 5,
+      "reach_from_start": 2.6557865738868713,
+      "ruler_geometry_source": "max_horizontal_active_envelope",
+      "samples": 1,
+      "tip_center_from_active_root": 0.29027843475341797,
+      "tip_center_from_start": 2.3357865810394287,
+      "tip_radius": 0.3199999928474426,
+      "tip_y_from_start": 0.9648656845092773,
+      "tip_z_from_start": 0.0,
+      "updated_ms": 198810,
+      "vertical_envelope": {
+        "lower_active_frame": 1,
+        "lower_forward_from_start": 0.1642899513244629,
+        "lower_radius": 0.41999998688697815,
+        "lower_shape_index": 2,
+        "lower_y_from_start": 0.31600525975227356,
+        "lower_z_from_start": 0.0,
+        "upper_active_frame": 5,
+        "upper_forward_from_start": 1.66581392288208,
+        "upper_radius": 0.3199999928474426,
+        "upper_shape_index": 1,
+        "upper_y_from_start": 1.6420032382011414,
         "upper_z_from_start": 0.0,
         "version": 1
       },
@@ -15310,27 +16921,122 @@
       },
       "char_id": 1,
       "contact_audit": {
-        "confirmed_events": 1,
+        "confirmed_events": 6,
         "last_mismatch": false,
-        "last_signal": "damage",
-        "last_update_ms": 39945,
+        "last_signal": "impact",
+        "last_update_ms": 182645,
         "latest": {
-          "action_frame": 12,
-          "hitbox_index": 0,
+          "action_frame": 25,
+          "hitbox_index": 2,
           "hurtbox_index": 8,
           "predicted_touch": true,
           "samples": 1,
-          "signal": "damage",
+          "signal": "impact",
           "surface_gap": 0.0,
-          "target_char_id": 14,
+          "target_char_id": 13,
           "truth": false,
-          "updated_ms": 39945
+          "updated_ms": 182645
         },
-        "ruler_mismatches": 0,
-        "truth_events": 1,
-        "unresolved_events": 0,
+        "ruler_mismatches": 2,
+        "truth_events": 6,
+        "unresolved_events": 1,
         "version": 2,
         "witnesses": [
+          {
+            "action_frame": 25,
+            "confidence": "geometry_overlap",
+            "hitbox_index": 2,
+            "hurtbox_index": 8,
+            "last_seen_ms": 182645,
+            "local_x": -0.012694358825683594,
+            "local_y": 3.9606752395629883,
+            "local_z": 0.0,
+            "mismatch_count": 0,
+            "overlap": 0.06066788497386422,
+            "predicted_touch_last": true,
+            "radius": 0.41999998688697815,
+            "samples": 1,
+            "signal": "impact",
+            "surface_gap": 0.0,
+            "target_char_id": 13,
+            "truth": false
+          },
+          {
+            "action_frame": 12,
+            "confidence": "geometry_overlap",
+            "hitbox_index": 0,
+            "hurtbox_index": 8,
+            "last_seen_ms": 182313,
+            "local_x": 0.07391023635864258,
+            "local_y": 1.7501726150512695,
+            "local_z": 0.0,
+            "mismatch_count": 0,
+            "overlap": 0.04211757567287144,
+            "predicted_touch_last": true,
+            "radius": 0.28999999165534973,
+            "samples": 1,
+            "signal": "damage",
+            "surface_gap": 0.0,
+            "target_char_id": 13,
+            "truth": false
+          },
+          {
+            "action_frame": 12,
+            "confidence": "geometry_overlap",
+            "hitbox_index": 0,
+            "hurtbox_index": 8,
+            "last_seen_ms": 182111,
+            "local_x": 0.07391023635864258,
+            "local_y": 1.7501726150512695,
+            "local_z": 0.0,
+            "mismatch_count": 0,
+            "overlap": 0.12116763354907634,
+            "predicted_touch_last": true,
+            "radius": 0.28999999165534973,
+            "samples": 1,
+            "signal": "impact",
+            "surface_gap": 0.0,
+            "target_char_id": 13,
+            "truth": false
+          },
+          {
+            "action_frame": 12,
+            "confidence": "nearest_geometry",
+            "hitbox_index": 0,
+            "hurtbox_index": 8,
+            "last_seen_ms": 180630,
+            "local_x": 0.07391023635864258,
+            "local_y": 2.107226848602295,
+            "local_z": 0.0,
+            "mismatch_count": 1,
+            "overlap": 0.0,
+            "predicted_touch_last": false,
+            "radius": 0.28999999165534973,
+            "samples": 1,
+            "signal": "damage",
+            "surface_gap": 0.05571710739056901,
+            "target_char_id": 13,
+            "truth": false
+          },
+          {
+            "action_frame": 12,
+            "confidence": "geometry_overlap",
+            "hitbox_index": 0,
+            "hurtbox_index": 8,
+            "last_seen_ms": 180608,
+            "local_x": 0.07391023635864258,
+            "local_y": 2.107226848602295,
+            "local_z": 0.0,
+            "mismatch_count": 1,
+            "overlap": 0.0,
+            "predicted_touch_last": false,
+            "radius": 0.28999999165534973,
+            "samples": 1,
+            "signal": "impact",
+            "surface_gap": 0.03069930012746558,
+            "target_char_id": 13,
+            "truth": false
+          },
           {
             "action_frame": 12,
             "confidence": "geometry_overlap",
@@ -15357,16 +17063,16 @@
         "frame_count": 8,
         "frames": [
           {
-            "frame": 12,
+            "frame": 1,
             "root": [
               0.0,
-              0.22499990463256836,
+              0.22500038146972656,
               0.0
             ],
             "shapes": [
               [
                 0.07391023635864258,
-                1.5251712799072266,
+                1.525172233581543,
                 0.0,
                 0.28999999165534973
               ],
@@ -15378,29 +17084,29 @@
               ],
               [
                 -0.020018577575683594,
-                0.9420132637023926,
+                0.9420127868652344,
                 0.0,
                 0.41999998688697815
               ]
             ]
           },
           {
-            "frame": 13,
+            "frame": 2,
             "root": [
               0.0,
-              0.35500001907348633,
+              0.35500049591064453,
               0.0
             ],
             "shapes": [
               [
                 -0.07163619995117188,
-                1.6352505683898926,
+                1.6352500915527344,
                 0.0,
                 0.28999999165534973
               ],
               [
                 -0.4818563461303711,
-                0.9278984069824219,
+                0.9278964996337891,
                 0.0,
                 0.25
               ],
@@ -15413,100 +17119,128 @@
             ]
           },
           {
-            "frame": 15,
+            "frame": 3,
             "root": [
               0.0,
-              0.6599998474121094,
+              0.5000009536743164,
               0.0
             ],
             "shapes": [
               [
-                -0.07208395004272461,
-                1.6052303314208984,
+                -0.07175159454345703,
+                1.6202821731567383,
                 0.0,
                 0.28999999165534973
               ],
               [
-                -0.4797482490539551,
-                0.8967089653015137,
+                -0.4799680709838867,
+                0.9119968414306641,
                 0.0,
                 0.25
               ],
               [
                 -0.012694358825683594,
-                1.025674819946289,
+                1.0406742095947266,
                 0.0,
                 0.41999998688697815
               ]
             ]
           },
           {
-            "frame": 17,
+            "frame": 4,
             "root": [
               0.0,
-              1.0250000953674316,
+              0.8350009918212891,
               0.0
             ],
             "shapes": [
               [
                 -0.07231569290161133,
-                1.5752344131469727,
+                1.7652349472045898,
                 0.0,
                 0.28999999165534973
               ],
               [
                 -0.478701114654541,
-                0.8662095069885254,
+                1.0562105178833008,
                 0.0,
                 0.25
               ],
               [
                 -0.012694358825683594,
-                0.9956746101379395,
+                1.1856746673583984,
                 0.0,
                 0.41999998688697815
               ]
             ]
           },
           {
-            "frame": 19,
+            "frame": 5,
             "root": [
               0.0,
-              1.4499998092651367,
+              1.4500007629394531,
               0.0
             ],
             "shapes": [
               [
                 -0.07275629043579102,
-                1.545213222503662,
+                1.545212745666504,
                 0.0,
                 0.28999999165534973
               ],
               [
                 -0.47743988037109375,
-                0.8354392051696777,
+                0.8354368209838867,
                 0.0,
                 0.25
               ],
               [
                 -0.012694358825683594,
-                0.965674877166748,
+                0.9656744003295898,
                 0.0,
                 0.41999998688697815
               ]
             ]
           },
           {
-            "frame": 21,
+            "frame": 6,
             "root": [
               0.0,
-              1.934999942779541,
+              1.6850004196166992,
+              0.0
+            ],
+            "shapes": [
+              [
+                -0.07299661636352539,
+                1.5301599502563477,
+                0.0,
+                0.28999999165534973
+              ],
+              [
+                -0.47631406784057617,
+                0.8198127746582031,
+                0.0,
+                0.25
+              ],
+              [
+                -0.012694358825683594,
+                0.9506750106811523,
+                0.0,
+                0.41999998688697815
+              ]
+            ]
+          },
+          {
+            "frame": 7,
+            "root": [
+              0.0,
+              1.9350004196166992,
               0.0
             ],
             "shapes": [
               [
                 -0.07322025299072266,
-                1.515167236328125,
+                1.5151681900024414,
                 0.0,
                 0.28999999165534973
               ],
@@ -15525,56 +17259,28 @@
             ]
           },
           {
-            "frame": 23,
+            "frame": 8,
             "root": [
               0.0,
-              2.479999542236328,
-              0.0
-            ],
-            "shapes": [
-              [
-                -0.07355833053588867,
-                1.485154628753662,
-                0.0,
-                0.28999999165534973
-              ],
-              [
-                -0.4741511344909668,
-                0.7735610008239746,
-                0.0,
-                0.25
-              ],
-              [
-                -0.012694358825683594,
-                0.905674934387207,
-                0.0,
-                0.41999998688697815
-              ]
-            ]
-          },
-          {
-            "frame": 25,
-            "root": [
-              0.0,
-              3.0849995613098145,
+              3.085000991821289,
               0.0
             ],
             "shapes": [
               [
                 -0.07438135147094727,
-                1.455115795135498,
+                1.4551153182983398,
                 0.0,
                 0.28999999165534973
               ],
               [
                 -0.4727001190185547,
-                0.742802619934082,
+                0.7428016662597656,
                 0.0,
                 0.25
               ],
               [
                 -0.012694358825683594,
-                0.8756747245788574,
+                0.8756742477416992,
                 0.0,
                 0.41999998688697815
               ]
@@ -15585,14 +17291,14 @@
         "version": 2
       },
       "horizontal_envelope": {
-        "active_frame": 13,
+        "active_frame": 2,
         "advance_at_tip": 0.0,
         "reach_from_start": 0.40730562806129456,
         "shape_index": 2,
         "tip_center_from_active_root": -0.012694358825683594,
         "tip_center_from_start": -0.012694358825683594,
         "tip_radius": 0.41999998688697815,
-        "tip_y_from_start": 1.4106745719909668,
+        "tip_y_from_start": 1.410675048828125,
         "tip_z_from_start": 0.0,
         "version": 1
       },
@@ -15621,21 +17327,21 @@
       "tip_center_from_active_root": -0.012694358825683594,
       "tip_center_from_start": -0.012694358825683594,
       "tip_radius": 0.41999998688697815,
-      "tip_y_from_start": 1.4106745719909668,
+      "tip_y_from_start": 1.410675048828125,
       "tip_z_from_start": 0.0,
-      "updated_ms": 39945,
+      "updated_ms": 183207,
       "vertical_envelope": {
-        "lower_active_frame": 12,
+        "lower_active_frame": 1,
         "lower_forward_from_start": -0.020018577575683594,
         "lower_radius": 0.41999998688697815,
         "lower_shape_index": 2,
         "lower_y_from_start": 0.7470131814479828,
         "lower_z_from_start": 0.0,
-        "upper_active_frame": 25,
+        "upper_active_frame": 8,
         "upper_forward_from_start": -0.07438135147094727,
         "upper_radius": 0.28999999165534973,
         "upper_shape_index": 0,
-        "upper_y_from_start": 4.830115348100662,
+        "upper_y_from_start": 4.830116301774979,
         "upper_z_from_start": 0.0,
         "version": 1
       },

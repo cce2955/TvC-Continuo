@@ -1,4 +1,4 @@
-# Continuo architecture and testing
+# Continuo architecture
 
 Continuo runs from `main.py`, which coordinates the HUD loop, fighter snapshots,
 feature updates, and the existing Tk-hosted windows. The importable application
@@ -14,7 +14,6 @@ package is `tvcgui` in this directory.
   frame data, assists, audio, character and stage selection, and overlays.
 - `tvcgui/tools/scanners`: fighter resolution and memory-backed scanners.
 - `tvcgui/ui`: common presentation components and windows.
-- `tests`: automated tests.
 
 The feature directories contain both read-only diagnostics and explicitly
 controlled training features. Check the module's contract before reusing a
@@ -54,28 +53,3 @@ worker reads slots sequentially; samples in a batch are not frame-atomic. The
 optional damage mailbox reader consumes an existing probe and does not install
 one. UI updates stay on the Tk thread, and export works from a locked snapshot
 of the bounded buffers.
-
-## Tests
-
-From the repository root, the standard-library launcher runs tests discoverable
-by `unittest`:
-
-```powershell
-.\.venv\Scripts\python.exe tdp-modules\run_unit_tests.py
-```
-
-If pytest is already available in the virtual environment, it also discovers
-pytest-style functions and fixtures:
-
-```powershell
-.\.venv\Scripts\python.exe -B -m pytest -p no:cacheprovider tdp-modules\tests -q
-```
-
-For a focused Research capture check:
-
-```powershell
-.\.venv\Scripts\python.exe -B -m pytest -p no:cacheprovider tdp-modules\tests\test_research_fighter_capture.py -q
-```
-
-Neither offline tests nor static address checks substitute for a live Dolphin
-check of pointer lifetime, game timing, or visual behavior.

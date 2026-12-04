@@ -22,7 +22,7 @@ stw 10,112(1)
 stw 11,116(1)
 stw 12,120(1)
 bl data_end
-.long 0x54564343,0x4e543132
+.long 0x54564343,0x4e543133
 .long 0,0,0,0,0,0,0,0
 .space 28
 .long 0

@@ -9,6 +9,15 @@ import sys
 
 
 def main():
+    if "--pillow-self-test" in sys.argv:
+        from PIL import Image, ImageDraw, ImageFont, _imaging, _imagingft
+        image = Image.new("L", (64, 32))
+        font = ImageFont.load_default()
+        ImageDraw.Draw(image).text((0, 0), "TvC", font=font, fill=255)
+        if not image.getbbox():
+            raise RuntimeError("Pillow rendering self-test failed")
+        print("[Pillow] Frozen font rendering OK")
+        return
     mode = "main"
 
     args = sys.argv[1:]

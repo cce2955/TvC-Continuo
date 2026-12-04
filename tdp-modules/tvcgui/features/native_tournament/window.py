@@ -1,9 +1,14 @@
 """Tk controls for the persistent native tournament client."""
 import copy
 import tkinter as tk
-from tkinter import ttk, colorchooser, messagebox
+from tkinter import ttk, colorchooser, messagebox, filedialog
+import json
+import queue
+import threading
+from pathlib import Path
 from tvcgui.core.tk_host import tk_call
 from . import controller as c
+from . import fonts, quotes
 
 _window=None
 _select_tab=None
@@ -21,6 +26,33 @@ def auto_commit(widget, variables, callback, delay=250):
     for var in variables: var.trace_add('write', changed)
 
 
+def scroll_page(parent, bg):
+    """A vertically scrollable page with no application-wide wheel binding."""
+    outer = tk.Frame(parent, bg=bg)
+    canvas = tk.Canvas(outer, bg=bg, highlightthickness=0, bd=0)
+    bar = ttk.Scrollbar(outer, orient='vertical', command=canvas.yview)
+    canvas.configure(yscrollcommand=bar.set)
+    bar.pack(side='right', fill='y')
+    canvas.pack(side='left', fill='both', expand=True)
+    content = tk.Frame(canvas, bg=bg)
+    item = canvas.create_window(0, 0, window=content, anchor='nw')
+    content.bind('<Configure>', lambda ev: canvas.configure(scrollregion=canvas.bbox('all')))
+    canvas.bind('<Configure>', lambda ev: canvas.itemconfigure(item, width=ev.width))
+    def wheel(ev):
+        if canvas.yview() == (0.0, 1.0): return
+        delta = -1 if getattr(ev, 'num', None) == 4 else 1 if getattr(ev, 'num', None) == 5 else -int(ev.delta / 120) or (-1 if ev.delta > 0 else 1)
+        canvas.yview_scroll(delta, 'units')
+        return 'break'
+    def bind_children(widget):
+        # Preserve native scrolling and selection in editable controls.
+        if widget.winfo_class() not in ('Listbox','Text','TCombobox','Spinbox','TSpinbox','Scale','TScale'):
+            for event in ('<MouseWheel>', '<Button-4>', '<Button-5>'):
+                widget.bind(event, wheel, add='+')
+        for child in widget.winfo_children(): bind_children(child)
+    outer.after_idle(lambda: bind_children(outer) if outer.winfo_exists() else None)
+    return outer, content
+
+
 def open_window():
     from tvcgui.features.overlay.editor import open_hud_editor_window
     open_hud_editor_window()
@@ -34,7 +66,7 @@ def _show(root, tab='tournament', element=None):
         _window.lift()
         if _select_tab: _select_tab(tab, element)
         return
-    w=_window=tk.Toplevel(root); w.title('Continuo | In-Game Text' if tab == 'editor' else 'Continuo | Win Score/Queue'); w.geometry('650x760')
+    w=_window=tk.Toplevel(root); w.title('Continuo | In-Game Text' if tab == 'editor' else 'Continuo | Win Score/Queue'); w.geometry('850x760'); w.minsize(760, 480)
     cfg,_=c.snapshot()
     # Match the existing training windows' dark palette and clam widget engine.
     from tvcgui.features.training import punish_training_window as palette
@@ -46,9 +78,9 @@ def _show(root, tab='tournament', element=None):
         style.configure('Native.'+typ,background=panel,foreground=fg,fieldbackground=field,
                         bordercolor=border,lightcolor=border,darkcolor=border,arrowcolor=fg,
                         insertcolor=fg,font=('Segoe UI',9))
-    style.configure('Native.TButton',background=palette._PANEL_2,padding=(9,5))
-    style.configure('Native.TNotebook.Tab',padding=(12,7))
-    style.map('Native.TNotebook.Tab',background=[('selected',palette._PANEL_2),('active',palette._PANEL_ALT)],foreground=[('selected',palette._ACCENT)])
+    style.configure('Native.TButton',background=getattr(palette, '_PANEL_2', palette._PANEL_ALT),padding=(9,5))
+    style.configure('Native.TNotebook.Tab',padding=(7,7))
+    style.map('Native.TNotebook.Tab',background=[('selected',getattr(palette, '_PANEL_2', palette._PANEL_ALT)),('active',palette._PANEL_ALT)],foreground=[('selected',palette._ACCENT)])
     style.map('Native.TButton',background=[('active','#315A87'),('pressed','#2C5E91')])
     style.map('Native.TCombobox',fieldbackground=[('readonly',field)],foreground=[('readonly',fg)],selectbackground=[('readonly',field)],selectforeground=[('readonly',fg)])
     style.map('Native.TCheckbutton',background=[('active',panel)],indicatorcolor=[('selected','#315A87'),('!selected',field)])
@@ -59,7 +91,106 @@ def _show(root, tab='tournament', element=None):
     tabs=ttk.Notebook(w); tabs.pack(fill='both',expand=True,padx=10,pady=10)
     general=ttk.Frame(tabs,padding=12); layout=ttk.Frame(tabs,padding=12); lobby=ttk.Frame(tabs,padding=12); animations=ttk.Frame(tabs,padding=12)
     for frame,label in [(general,'Tournament'),(layout,'Text appearance'),(lobby,'Lobby queue'),(animations,'Animations')]: tabs.add(frame,text=label)
+    name_tab=ttk.Frame(tabs,padding=12); tabs.add(name_tab,text='Player names')
     notices=ttk.Frame(tabs,padding=12); tabs.add(notices,text='Notifications')
+    ttk.Button(notices,text='Win Quotes settings…',command=open_quotes).pack(anchor='w',pady=5)
+    quote_tab=ttk.Frame(tabs,padding=6); tabs.add(quote_tab,text='Win Quotes')
+    quote_page, quote_content=scroll_page(quote_tab,panel); quote_page.pack(fill='both',expand=True)
+    _build_quotes(quote_content,w)
+    ttk.Label(name_tab,text='Names work independently of First to X. Edit actual names in Win Score/Queue.',wraplength=540).pack(anchor='w',pady=(0,10))
+    extras=ttk.Frame(tabs,padding=12); tabs.add(extras,text='Formatting')
+    master=tk.BooleanVar(value=cfg['text_visible']); note=tk.BooleanVar(value=cfg['music_note']); upper=tk.BooleanVar(value=cfg['music_upper'])
+    for label,var,k in [('Show native text (scoring and audio remain active)',master,'text_visible'),('Show music note ♪',note,'music_note'),('Uppercase song titles',upper,'music_upper')]:
+        ttk.Checkbutton(extras,text=label,variable=var,command=lambda v=var,k=k:c.configure({k:v.get()})).pack(anchor='w')
+    for label,k in [('Music prefix','music_prefix'),('Music duration (seconds)','music_seconds'),('Set title (separate score mode)','set_title')]:
+        ttk.Label(extras,text=label).pack(anchor='w',pady=(8,0))
+        v=tk.StringVar(value=str(cfg[k])); ttk.Entry(extras,textvariable=v).pack(fill='x')
+        def commit(v=v,k=k):
+            try: value=max(1,min(30,float(v.get()))) if k=='music_seconds' else v.get()[:80]
+            except ValueError: return
+            c.configure({k:value})
+        auto_commit(w,[v],commit)
+    messages=ttk.Frame(tabs,padding=12); tabs.add(messages,text='Messages')
+    labels=dict(winner='Set victory',point='Match point',double='Double match point',streak='Win streak',next='Queue rotation',music='Music notification',stage='Stage introduction',score='Separate set score',branding='Persistent custom text',broadcast='Broadcast')
+    selected=tk.StringVar(value=labels['winner']); text=tk.StringVar(); example=tk.StringVar(); warning=tk.StringVar()
+    ttk.Label(messages,text='Customize messages using optional dynamic variables.',wraplength=540).pack(anchor='w')
+    picker=ttk.Combobox(messages,textvariable=selected,values=list(labels.values()),state='readonly'); picker.pack(fill='x',pady=8)
+    entry=ttk.Entry(messages,textvariable=text); entry.pack(fill='x')
+    ttk.Label(messages,text='Insert a variable:').pack(anchor='w',pady=(10,4))
+    tokens=ttk.Frame(messages); tokens.pack(fill='x')
+    ttk.Label(messages,text='Example preview').pack(anchor='w',pady=(16,4))
+    ttk.Label(messages,textvariable=example,wraplength=540).pack(anchor='w')
+    ttk.Label(messages,textvariable=warning,wraplength=540).pack(anchor='w')
+    active_key='winner'; loading=False; pending=None
+    def commit_message():
+        nonlocal pending
+        if pending is not None: w.after_cancel(pending); pending=None
+        data=c.snapshot()[0].get('templates', {}); data[active_key]=text.get()[:256]; c.configure({'templates':data})
+    def preview_message():
+        names = c.snapshot()[0]['names']
+        p1, p2 = (str(name).strip() or f'Player {i+1}' for i, name in enumerate(names))
+        sample=dict(player=p1,winner=p1,loser=p2,p1=p1,p2=p2,score='3 - 1',ft='3',streak='5',next='New player',stage='WASTELAND',song='Neon Skyline',note='♪ ',prefix='',title='Grand Finals',title_prefix='Grand Finals | ',text='Welcome to TvC!')
+        fields=c.MESSAGE_FIELDS[active_key].split()
+        example.set(c._expand(text.get()[:256],tuple((k,sample[k]) for k in fields)))
+        unknown=set(c.re.findall(r'\{([a-z_][a-z_0-9]*)\}',text.get()))-set(fields)
+        warning.set('Unknown variables remain literal: '+', '.join(sorted(unknown)) if unknown else '')
+    def changed_message(*args):
+        nonlocal pending
+        if loading:return
+        preview_message()
+        if pending is not None:w.after_cancel(pending)
+        pending=w.after(250,commit_message)
+    def insert_variable(key):
+        updated = text.get() + '{' + key + '}'
+        if len(updated) > 256:
+            warning.set('Message is limited to 256 characters.')
+            return
+        text.set(updated)
+        def restore_caret():
+            if entry.winfo_exists():
+                entry.focus_set()
+                entry.selection_clear()
+                entry.icursor('end')
+                entry.xview_moveto(1.0)
+        restore_caret()
+        entry.after_idle(restore_caret)
+    def load_message(event=None):
+        nonlocal active_key,loading
+        if pending is not None:commit_message()
+        active_key=next(k for k,v in labels.items() if v==selected.get())
+        loading=True; text.set(c.message_template(c.snapshot()[0],active_key)); loading=False
+        entry.icursor('end')
+        for child in tokens.winfo_children():child.destroy()
+        friendly={'player':'Player name','winner':'Winner','loser':'Loser','p1':'Player 1','p2':'Player 2','ft':'Set target','next':'Incoming player','note':'Music note','prefix':'Music prefix','title_prefix':'Title + separator','text':'Custom text'}
+        for i,k in enumerate(c.MESSAGE_FIELDS[active_key].split()):
+            button = ttk.Button(tokens,text=friendly.get(k,k.title()),command=lambda k=k:insert_variable(k))
+            button.grid(row=i//3,column=i%3,sticky='ew',padx=2,pady=2)
+        preview_message()
+    ttk.Button(messages,text='Restore default message',command=lambda:text.set(c.MESSAGE_DEFAULTS[active_key])).pack(anchor='w',pady=12)
+    text.trace_add('write',changed_message); picker.bind('<<ComboboxSelected>>',load_message); load_message()
+    def flush_message(event):
+        if event.widget is w and pending is not None:commit_message()
+    w.bind('<Destroy>',flush_message,add='+')
+    name_vars=[]
+    def save_name_options():
+        options=c.snapshot()[0]['name_options']
+        for i,(visibility,prefix,suffix,opacity) in enumerate(name_vars):
+            try: alpha=max(0,min(100,int(opacity.get())))
+            except ValueError: continue
+            options[i].update(visibility=visibility.get(),prefix=prefix.get()[:32],suffix=suffix.get()[:32],opacity=alpha)
+        c.configure({'name_options':options})
+    for i,opt in enumerate(cfg['name_options']):
+        ttk.Label(name_tab,text=f'Player {i+1}',font=('Segoe UI',11,'bold')).pack(anchor='w',pady=(10,4))
+        vs=[tk.StringVar(value=str(opt[k])) for k in ('visibility','prefix','suffix','opacity')]; name_vars.append(vs)
+        for label,var in zip(('Visibility (always = during matches)','Prefix / team tag','Suffix','Opacity (%)'),vs):
+            ttk.Label(name_tab,text=label).pack(anchor='w')
+            if var is vs[0]:
+                cb=ttk.Combobox(name_tab,textvariable=var,values=['always','tournament','hidden'],state='readonly'); cb.pack(fill='x'); cb.bind('<<ComboboxSelected>>',lambda e:save_name_options())
+            else: ttk.Entry(name_tab,textvariable=var).pack(fill='x')
+        auto_commit(w,vs[1:],save_name_options)
+    linked=tk.BooleanVar(value=cfg['link_names'])
+    ttk.Checkbutton(name_tab,text='Link P2 font size, color, outline and opacity to P1',variable=linked,command=lambda:c.configure({'link_names':linked.get()})).pack(anchor='w',pady=10)
+    ttk.Label(name_tab,text='Position and alignment remain independent. Edit them in Text appearance. Separate set score and notifications use the native text renderer.',wraplength=540).pack(anchor='w')
     flags={k:tk.BooleanVar(value=cfg['notifications'].get(k,False)) for k in c.OPTIONS}
     def save_flags(): c.configure({'notifications':{k:v.get() for k,v in flags.items()}})
     help_text = {'match_point':'Announce when either player is one win from the target.', 'streak':'Celebrate three or more consecutive set wins.', 'lobby':'Show the next matchup when the queue rotates.', 'broadcast':'Show a temporary custom announcement using Show broadcast now.', 'branding':'Keep custom text visible during matches when the notification slot is free.', 'stage':'Briefly show the stage name at match start.'}
@@ -115,6 +246,54 @@ def _show(root, tab='tournament', element=None):
         except ValueError: pass
     auto_commit(w,[duration],apply_animation)
     mode.trace_add('write',lambda *args:apply_animation())
+    # Font is deliberately global, never part of an individual element layout.
+    ttk.Label(layout,text='Global in-game font (all text)').pack(anchor='w')
+    font_row=ttk.Frame(layout); font_row.pack(fill='x',pady=(2,6))
+    font_name=tk.StringVar(); font_choices={}
+    font_picker=ttk.Combobox(font_row,textvariable=font_name,state='readonly',width=24)
+    font_picker.pack(side='left',fill='x',expand=True)
+    def refresh_fonts():
+        font_choices.clear(); font_choices.update(fonts.catalogue())
+        chosen=fonts.resolve(c.snapshot()[0]['font'])
+        font_picker.configure(values=list(font_choices.values()))
+        font_name.set(font_choices.get(chosen,fonts.PRESETS.get(chosen,'Legacy')))
+        remove_btn.configure(state='normal' if chosen.startswith('user_') else 'disabled')
+    def select_font(event=None):
+        chosen=next((k for k,v in font_choices.items() if v==font_name.get()),None)
+        if chosen is not None: c.configure({'font':chosen})
+        refresh_fonts()
+    def import_font():
+        path=filedialog.askopenfilename(parent=w,title='Import in-game font',filetypes=[('Font files',('*.ttf','*.otf'))])
+        if not path: return
+        import_btn.configure(state='disabled',text='Importing…')
+        result=queue.Queue(maxsize=1)
+        def convert():
+            try: result.put((fonts.import_font(path),None))
+            except Exception as exc: result.put((None,str(exc)))
+        threading.Thread(target=convert,name='Native font import',daemon=True).start()
+        def completed():
+            if not w.winfo_exists(): return
+            try: chosen,error=result.get_nowait()
+            except queue.Empty:
+                w.after(100,completed); return
+            import_btn.configure(state='normal',text='Import font…')
+            if error: messagebox.showerror('Font import failed',error,parent=w)
+            else: c.configure({'font':chosen})
+            refresh_fonts()
+        w.after(100,completed)
+    def remove_font():
+        chosen=c.snapshot()[0]['font']
+        if not chosen.startswith('user_'): return
+        if not messagebox.askyesno('Remove imported font','Remove this font from the selector and use the default font?',parent=w): return
+        try:
+            c.configure({'font':fonts.DEFAULT_FONT})
+            fonts.remove_font(chosen)
+        except Exception as exc: messagebox.showerror('Font removal failed',str(exc),parent=w)
+        refresh_fonts()
+    import_btn=ttk.Button(font_row,text='Import font…',command=import_font); import_btn.pack(side='left',padx=(5,0))
+    remove_btn=ttk.Button(font_row,text='Remove',command=remove_font); remove_btn.pack(side='left',padx=(5,0))
+    font_picker.bind('<<ComboboxSelected>>',select_font)
+    refresh_fonts()
     fit=tk.BooleanVar(value=cfg['autofit'])
     ttk.Checkbutton(layout,text='Auto-fit long text',variable=fit,command=lambda:c.configure({'autofit':fit.get()})).pack(anchor='w')
     key=tk.StringVar(value='p1'); fields=[tk.StringVar() for _ in range(6)]
@@ -125,10 +304,42 @@ def _show(root, tab='tournament', element=None):
     def load():
         for var,val in zip(fields,c.snapshot()[0]['layout'][key.get()]): var.set(str(val))
     combo.bind('<<ComboboxSelected>>',lambda e:(preview_text.set(''),load(),sync_preview()))
+    step_var=tk.StringVar(value='5')
+    position=ttk.Frame(layout); position.pack(fill='x',pady=4)
+    inputs=ttk.Frame(position); inputs.pack(side='left',fill='x',expand=True)
+    pad=ttk.Frame(position); pad.pack(side='right',padx=8)
+    ttk.Label(pad,text='Move by').grid(row=0,column=0,columnspan=3)
+    ttk.Combobox(pad,textvariable=step_var,values=['1','5','10','25'],state='readonly',width=5).grid(row=1,column=0,columnspan=3)
+    def nudge(i, direction):
+        try: fields[i].set(str(max(-1000,min(1000,float(fields[i].get())+direction*int(step_var.get())))))
+        except ValueError: return
+    for label,r,col,i,d in [('↑',2,1,1,1),('←',3,0,0,-1),('→',3,2,0,1),('↓',4,1,1,-1)]:
+        ttk.Button(pad,text=label,width=3,command=lambda i=i,d=d:nudge(i,d)).grid(row=r,column=col,padx=1,pady=1)
     for i,label in enumerate(['X (game units)','Y (game units)','Font size','RGB hex','Outline thickness','Alignment']):
-        ttk.Label(layout,text=label).pack(anchor='w',pady=(8,0))
-        if i==5: ttk.Combobox(layout,textvariable=fields[i],values=['left','center','right'],state='readonly').pack(fill='x')
-        else: ttk.Entry(layout,textvariable=fields[i]).pack(fill='x')
+        parent=inputs if i<2 else layout
+        line=ttk.Frame(parent); line.pack(fill='x',pady=3)
+        ttk.Label(line,text=label,width=19).pack(side='left')
+        if i==5:
+            ttk.Combobox(line,textvariable=fields[i],values=['left','center','right'],state='readonly').pack(side='left',fill='x',expand=True)
+        elif i==3:
+            ttk.Entry(line,textvariable=fields[i]).pack(side='left',fill='x',expand=True)
+        else:
+            lo,hi,inc={0:(-1000,1000,1),1:(-1000,1000,1),2:(8,60,1),4:(0,8,.5)}[i]
+            ttk.Spinbox(line,textvariable=fields[i],from_=lo,to=hi,increment=inc,width=8).pack(side='right')
+            slider=tk.Scale(line,from_=lo,to=hi,resolution=inc,orient='horizontal',showvalue=False,highlightthickness=0,bg=panel,fg=fg,troughcolor=field,activebackground=border,bd=0)
+            slider.pack(side='left',fill='x',expand=True)
+            def slider_change(value,i=i):
+                try:
+                    if float(fields[i].get())==float(value): return
+                except ValueError: pass
+                fields[i].set(value)
+            def sync_slider(*args,i=i,slider=slider,lo=lo,hi=hi):
+                try:
+                    value=float(fields[i].get())
+                    if lo<=value<=hi and slider.get()!=value: slider.set(value)
+                except (ValueError,tk.TclError): pass
+            slider.configure(command=slider_change)
+            fields[i].trace_add('write',sync_slider)
     def choose():
         _,hexcolor=colorchooser.askcolor(parent=w)
         if hexcolor: fields[3].set(hexcolor[1:])
@@ -141,7 +352,43 @@ def _show(root, tab='tournament', element=None):
         except Exception:
             if not quiet: messagebox.showerror('In-Game Text','Invalid position, size, RGB or outline.',parent=w)
 
-    ttk.Button(layout,text='Restore defaults',command=lambda:(c.configure({'layout':copy.deepcopy(c.DEFAULT_LAYOUT)}),load())).pack(anchor='w'); load()
+    def reset_element():
+        data=c.snapshot()[0]['layout']; data[key.get()]=copy.deepcopy(c.DEFAULT_LAYOUT[key.get()]); c.configure({'layout':data}); load()
+    def copy_player(source,dest,mirror=False):
+        data=c.snapshot()[0]['layout']; src=data[source]; dst=data[dest]
+        if mirror: dst[0]=-src[0]; dst[1]=src[1]; dst[5]={'left':'right','right':'left','center':'center'}[src[5]]
+        else: dst[2:5]=src[2:5]
+        c.configure({'layout':data}); load()
+    tools=ttk.Frame(layout); tools.pack(fill='x')
+    for label,fn in [('Reset element',reset_element),('P1 → P2 style',lambda:copy_player('p1','p2')),('P2 → P1 style',lambda:copy_player('p2','p1')),('Mirror P1 → P2',lambda:copy_player('p1','p2',True))]:
+        ttk.Button(tools,text=label,command=fn).pack(side='left')
+    colors=ttk.Frame(layout); colors.pack(fill='x')
+    for label,color in [('White','FFFFFF'),('Gold','F4CC77'),('Pastel blue','A8D5ED'),('Pastel red','F4B6A4')]:
+        ttk.Button(colors,text=label,command=lambda color=color:fields[3].set(color)).pack(side='left')
+    def preset(export):
+        path=(filedialog.asksaveasfilename(parent=w,defaultextension='.json') if export else filedialog.askopenfilename(parent=w,filetypes=[('JSON','*.json')]))
+        if not path:return
+        try:
+            from pathlib import Path
+            if export:
+                cfg_export=c.snapshot()[0]; Path(path).write_text(json.dumps({'layout':cfg_export['layout'],'templates':{k:c.message_template(cfg_export,k) for k in c.MESSAGE_DEFAULTS}},indent=2),encoding='utf8'); return
+            if Path(path).stat().st_size>65536: raise ValueError('Preset too large')
+            raw=json.loads(Path(path).read_text(encoding='utf8')); data=c.snapshot()[0]['layout']
+            for k,v in raw.get('layout',raw).items():
+                if k not in c.DEFAULT_LAYOUT: continue
+                x,y,size,color,outline,align=v; x,y,size,outline=map(float,(x,y,size,outline))
+                if not(abs(x)<=1000 and abs(y)<=1000 and 8<=size<=60 and 0<=outline<=8 and len(bytes.fromhex(color))==3 and align in ('left','right','center')): raise ValueError('Invalid preset')
+                data[k]=[x,y,size,color,outline,align]
+            updates={'layout':data}
+            if 'templates' in raw:
+                if not isinstance(raw['templates'],dict) or any(k not in c.MESSAGE_DEFAULTS or not isinstance(v,str) or len(v)>256 for k,v in raw['templates'].items()): raise ValueError('Invalid templates')
+                updates['templates']=raw['templates']
+            c.configure(updates); load(); load_message()
+        except Exception: messagebox.showerror('Preset','Could not read or write a valid appearance preset.',parent=w)
+    presets=ttk.Frame(layout); presets.pack(fill='x')
+    ttk.Button(presets,text='Export layout',command=lambda:preset(True)).pack(side='left')
+    ttk.Button(presets,text='Import layout',command=lambda:preset(False)).pack(side='left')
+    load()
     ttk.Checkbutton(layout,text='Force preview while editing',variable=preview_on,command=sync_preview).pack(anchor='w')
     ttk.Entry(layout,textvariable=preview_text).pack(fill='x')
     ttk.Label(layout,text='Optional sample text for selected element').pack(anchor='w')
@@ -182,8 +429,9 @@ def _show(root, tab='tournament', element=None):
     rule=tk.StringVar(value=cfg['rotation']); ttk.Label(lobby,text='Rotate when next set begins').pack(anchor='w',pady=(10,0)); r=ttk.Combobox(lobby,textvariable=rule,values=['manual','winner','loser','both'],state='readonly'); r.pack(fill='x'); r.bind('<<ComboboxSelected>>',lambda e:c.configure({'rotation':rule.get()})); refresh_queue()
     def poll():
         if not w.winfo_exists(): return
-        current,msg=c.snapshot(); status.set(msg); refresh_ft()
-        if list(q.get(0,'end'))!=current['queue']: refresh_queue(); [v.set(n) for v,n in zip(names,current['names'])]
+        if tabs.select() in (str(general),str(lobby)):
+            current,msg=c.snapshot(); status.set(msg); refresh_ft()
+            if list(q.get(0,'end'))!=current['queue']: refresh_queue(); [v.set(n) for v,n in zip(names,current['names'])]
         w.after(500,poll)
     def theme(widget):
         kind=widget.winfo_class()
@@ -191,17 +439,32 @@ def _show(root, tab='tournament', element=None):
         if kind in mapping: widget.configure(style='Native.T'+mapping[kind])
         elif kind=='Listbox': widget.configure(bg='#122138',fg='#e8f0f8',selectbackground='#24405a')
         for child in widget.winfo_children(): theme(child)
+    diag = ttk.Frame(tabs,padding=12); tabs.add(diag,text='Diagnostics')
+    ttk.Label(diag,text='Native text diagnostics (session only)').pack(anchor='w')
+    report = tk.StringVar()
+    ttk.Label(diag,textvariable=report,wraplength=570,justify='left').pack(anchor='w',pady=8)
+    def refresh_diag():
+        d=c.diagnostics()
+        report.set(f"Renderer: {d['status']}\nWorker alive: {d['worker_alive']}\n"
+                   f"HUD ticks: {d['ticks']} | last {d['tick_ms']:.2f} ms | peak {d['tick_max_ms']:.2f} ms\n"
+                   f"Renderer updates: {d['renderer_updates']} | last {d['renderer_ms']:.1f} ms | peak {d['renderer_max_ms']:.1f} ms\n\n"
+                   + ('\n'.join(f'{t} {msg}' for t,msg in d['errors']) or 'No recorded errors')
+                   + '\n\n' + c.renderer_probe())
+    def copy_diag():
+        refresh_diag(); w.clipboard_clear(); w.clipboard_append(report.get())
+    ttk.Button(diag,text='Refresh diagnostics',command=refresh_diag).pack(anchor='w')
+    ttk.Button(diag,text='Copy diagnostics',command=copy_diag).pack(anchor='w',pady=4)
     def select_tab(tab, element=None):
         w.title('Continuo | In-Game Text' if tab == 'editor' else 'Continuo | Win Score/Queue')
         if tab == 'editor':
-            for frame in (layout, animations, notices): tabs.tab(frame, state='normal')
+            for frame in (layout, animations, notices, name_tab, extras, messages, diag, quote_tab): tabs.tab(frame, state='normal')
             for frame in (general, lobby): tabs.hide(frame)
             if element in c.DEFAULT_LAYOUT:
                 key.set(element); preview_text.set(''); load()
-            tabs.select(layout)
+            tabs.select(quote_tab if element=='__quotes__' else layout)
         else:
             for frame in (general, lobby): tabs.tab(frame, state='normal')
-            for frame in (layout, animations, notices): tabs.hide(frame)
+            for frame in (layout, animations, notices, name_tab, extras, messages, diag, quote_tab): tabs.hide(frame)
             tabs.select(general)
         sync_preview()
     _select_tab=select_tab
@@ -226,33 +489,69 @@ def build_score_panel(parent):
     score = tk.StringVar(value='0 - 0')
     top = e._card(parent); top.pack(fill='x', pady=(0,10)); panel=top.inner
     e._label(panel,'CURRENT SET',bold=True,size=12).pack(anchor='w')
-    tk.Label(panel,textvariable=score,bg=e._PANEL,fg=e._ACCENT,font=('Segoe UI',24,'bold')).pack(pady=4)
-    toggle=e._button(panel,'FIRST TO X: OFF'); toggle.pack(fill='x',pady=5)
-    row=tk.Frame(panel,bg=e._PANEL); row.pack(fill='x',pady=8)
+    tk.Label(panel,textvariable=score,bg=e._PANEL,fg=e._ACCENT,font=('Segoe UI',20,'bold')).pack(pady=1)
+    toggle=e._button(panel,'FIRST TO X: OFF'); toggle.pack(fill='x',pady=2)
+    row=tk.Frame(panel,bg=e._PANEL); row.pack(fill='x',pady=4)
     for i,var in enumerate(names):
         side=tk.Frame(row,bg=e._PANEL); side.pack(side='left',fill='x',expand=True,padx=5)
         e._label(side,f'Player {i+1} (optional)',bold=True).pack(anchor='w')
         e._entry(side,var).pack(fill='x')
+    visibility_labels={'always':'Always during matches','tournament':'Tournament only','hidden':'Hidden'}
+    visibility_vars=[]
+    for i in range(2):
+        side=row.winfo_children()[i]
+        var=tk.StringVar(value=visibility_labels[cfg['name_options'][i]['visibility']])
+        visibility_vars.append(var)
+        cb=ttk.Combobox(side,textvariable=var,values=list(visibility_labels.values()),state='readonly'); cb.pack(fill='x',pady=3)
+        def change_visibility(event,i=i,var=var):
+            opts=c.snapshot()[0]['name_options']; opts[i]['visibility']=next(k for k,v in visibility_labels.items() if v==var.get()); c.configure({'name_options':opts})
+        cb.bind('<<ComboboxSelected>>',change_visibility)
+    display_row=tk.Frame(panel,bg=e._PANEL); display_row.pack(fill='x',pady=(0,5))
+    e._label(display_row,'Separate set score:').pack(side='left',padx=(0,6))
+    score_modes={'named':'Names + score (custom template)','numeric':'Score only (0 - 0)','hidden':'Hidden'}
+    score_mode=tk.StringVar(value=score_modes.get(cfg.get('score_display'),'Names + score (custom template)'))
+    score_cb=ttk.Combobox(display_row,textvariable=score_mode,values=list(score_modes.values()),state='readonly',width=34)
+    score_cb.pack(side='left',padx=(0,8))
+    score_cb.bind('<<ComboboxSelected>>',lambda event:c.configure({'score_display':next(k for k,v in score_modes.items() if v==score_mode.get()), 'casual_score':score_mode.get()!=score_modes['hidden']}))
+    winner_visible=tk.BooleanVar(value=cfg.get('winner_visible',True))
+    e._check(display_row,'Set victory message',winner_visible).pack(side='left',padx=4)
+    winner_visible.trace_add('write',lambda *args:c.configure({'winner_visible':winner_visible.get()}))
+    e._label(panel,'Separate score also works without First to X. Name visibility is independent.',muted=True).pack(anchor='w')
     opts=tk.Frame(panel,bg=e._PANEL); opts.pack(fill='x')
     e._label(opts,'First to').pack(side='left'); e._field(opts,target,width=6).pack(side='left',padx=8)
     e._check(opts,'Preserve cumulative wins',preserve).pack(side='left',padx=8)
     e._check(opts,'Rainbow winner',rainbow).pack(side='left',padx=8)
-    def apply(active=None):
-        try:
-            n=int(target.get())
-            if not 1<=n<=999: raise ValueError()
-        except ValueError:
-            return
-        data=dict(target=n,names=[v.get()[:256] for v in names],preserve=preserve.get(),rainbow=rainbow.get())
-        if active is not None: data['enabled']=active
-        c.configure(data)
+    def apply_target():
+        try: n=int(target.get())
+        except ValueError: return
+        if 1<=n<=999: c.configure({'target':n})
     def flip():
-        if c.snapshot()[0]['enabled']: c.configure({'enabled':False})
-        else: apply(True)
+        apply_target()
+        c.configure({'enabled':not c.snapshot()[0]['enabled']})
         refresh()
     toggle.configure(command=flip)
-    auto_commit(parent,[target],apply)
-    auto_commit(parent,names,lambda:c.configure({'names':[v.get()[:256] for v in names]}))
+    auto_commit(parent,[target],apply_target)
+    # Session-only names are cheap atomic updates; no timer or disk write.
+    # Guard programmatic refreshes and reject edits against a replaced player.
+    last_names=list(cfg['names'])
+    syncing=False
+    def name_changed(index):
+        if syncing: return
+        value=names[index].get()[:256]
+        if c.commit_name(index,last_names[index],value):
+            last_names[index]=value
+        else:
+            sync_names(c.snapshot()[0]['names'])
+    def sync_names(values):
+        nonlocal syncing
+        syncing=True
+        try:
+            for i,value in enumerate(values):
+                last_names[i]=value
+                if names[i].get()!=value: names[i].set(value)
+        finally: syncing=False
+    for i,var in enumerate(names):
+        var.trace_add('write',lambda *args,i=i:name_changed(i))
     for var,key in [(preserve,'preserve'),(rainbow,'rainbow'),(requeue,'requeue')]:
         var.trace_add('write',lambda *args,v=var,k=key:c.configure({k:v.get()}))
     dko.trace_add('write',lambda *args:c.configure({'double_ko':int(dko.get())}))
@@ -261,9 +560,9 @@ def build_score_panel(parent):
         tk.Radiobutton(panel,text=label,variable=dko,value=value,bg=e._PANEL,fg=e._TEXT,selectcolor=e._FIELD,activebackground=e._PANEL,activeforeground=e._TEXT).pack(anchor='w')
     e._label(panel,'Tied at the target? Continue until one player leads.',muted=True).pack(anchor='w')
     tk.Label(panel,textvariable=status,bg=e._PANEL,fg=e._MUTED,wraplength=950,justify='left').pack(anchor='w')
-    card=e._card(parent); card.pack(fill='both',expand=True); box=card.inner
+    card=e._card(parent); card.pack(fill='x'); box=card.inner
     e._label(box,'WAITING QUEUE',bold=True,size=12).pack(anchor='w')
-    q=tk.Listbox(box,height=7,bg=e._FIELD,fg=e._TEXT,selectbackground=e._ACTIVE,highlightthickness=0,relief='flat',exportselection=False); q.pack(fill='both',expand=True,pady=6)
+    q=tk.Listbox(box,height=4,bg=e._FIELD,fg=e._TEXT,selectbackground=e._ACTIVE,highlightthickness=0,relief='flat',exportselection=False); q.pack(fill='both',expand=True,pady=6)
     entry=e._entry(box,tk.StringVar()); entry.pack(fill='x',pady=4)
     def change(action):
         current,_=c.snapshot(); queue=current['queue']; sel=q.curselection(); i=sel[0] if sel else -1
@@ -275,7 +574,7 @@ def build_score_panel(parent):
         elif action in ('P1','P2') and i>=0:
             ns=current['names']; idx=int(action[-1])-1; old=ns[idx]; ns[idx]=queue.pop(i)
             if old and current['requeue']: queue.append(old)
-            c.configure({'names':ns}); [v.set(n) for v,n in zip(names,ns)]
+            c.configure({'names':ns}); sync_names(ns)
         c.configure({'queue':queue}); refresh()
         if 0<=i<len(queue): q.selection_set(i)
     buttons=tk.Frame(box,bg=e._PANEL); buttons.pack(fill='x',pady=5)
@@ -287,20 +586,191 @@ def build_score_panel(parent):
         tk.Radiobutton(r,text=label,variable=rule,value=value,command=lambda:c.configure({'rotation':rule.get()}),bg=e._PANEL,fg=e._TEXT,selectcolor=e._FIELD,activebackground=e._PANEL,activeforeground=e._TEXT).pack(anchor='w')
     e._check(box,'Return outgoing players to back of queue',requeue).pack(anchor='w')
     e._label(box,'Session only: closing Continuo clears the active set and queue. Native text modifies emulated memory; save states and other tools may interfere.',muted=True,wraplength=950).pack(anchor='w',pady=5)
-    last_names=list(cfg['names'])
+    last_display=None
     def refresh():
-        nonlocal last_names
-        current,msg=c.snapshot(); active=current['enabled']; state=e.get_hud_editor_runtime_state(); counts=state.get('first_to_counts',{}) if active else {}
-        score.set(f"{counts.get('P1',0)} - {counts.get('P2',0)}")
-        toggle.configure(text='FIRST TO X: ON' if active else 'FIRST TO X: OFF',bg='#173d32' if active else e._PANEL_2,fg='#8ce8bb' if active else e._TEXT)
-        status.set(str(state.get('first_to_result') or msg) if active else 'Tournament inactive. Configure a set and turn First to X on.')
-        if current['names']!=last_names:
-            for v,n in zip(names,current['names']):
-                if v.get()!=n: v.set(n)
-            last_names=list(current['names'])
+        nonlocal last_display
+        current,msg=c.snapshot(); active=current['enabled']; state=e.get_hud_editor_runtime_state(); counts=state.get('first_to_counts',{})
+        display=(f"{counts.get('P1',0)} - {counts.get('P2',0)}",active,str(state.get('first_to_result') or msg) if active else 'First to X inactive. Ordinary scorekeeping is available.')
+        if last_display is None or display[0]!=last_display[0]: score.set(display[0])
+        if last_display is None or active!=last_display[1]:
+            toggle.configure(text='FIRST TO X: ON' if active else 'FIRST TO X: OFF',bg='#173d32' if active else e._PANEL_2,fg='#8ce8bb' if active else e._TEXT)
+        if last_display is None or display[2]!=last_display[2]: status.set(display[2])
+        last_display=display
+        if current['names']!=last_names: sync_names(current['names'])
+        for i,var in enumerate(visibility_vars):
+            value=visibility_labels[current['name_options'][i]['visibility']]
+            if var.get()!=value: var.set(value)
+        value=score_modes[current['score_display']] if c.score_enabled(current) else score_modes['hidden']
+        if score_mode.get()!=value: score_mode.set(value)
         if list(q.get(0,'end'))!=current['queue']:
             q.delete(0,'end')
             for n in current['queue']: q.insert('end',n)
     def poll():
         if parent.winfo_exists(): refresh(); parent.after(500,poll)
     poll()
+
+
+_quick_window=None
+
+def open_quick_display():
+    tk_call(_show_quick_display)
+
+def _show_quick_display(root):
+    global _quick_window
+    from tvcgui.features.overlay import editor as e
+    if _quick_window is not None and _quick_window.winfo_exists():
+        _quick_window.lift(); return
+    w=_quick_window=tk.Toplevel(root)
+    w.title('Continuo | Quick Display'); w.geometry('460x510'); w.configure(bg=e._BG)
+    panel=e._card(w); panel.pack(fill='both',expand=True,padx=12,pady=12); box=panel.inner
+    cfg,_=c.snapshot(); last=list(cfg['names']); syncing=False
+    names=[tk.StringVar(value=n) for n in last]
+    def edit(i):
+        if syncing: return
+        value=names[i].get()[:256]
+        if c.commit_name(i,last[i],value): last[i]=value
+    for i,var in enumerate(names):
+        e._label(box,f'Player {i+1}').pack(anchor='w')
+        e._entry(box,var).pack(fill='x',pady=(0,5))
+        var.trace_add('write',lambda *args,i=i:edit(i))
+    def toggle_names():
+        cfg,_=c.snapshot(); opts=cfg['name_options']
+        value='hidden' if all(o['visibility']=='always' for o in opts) else 'always'
+        for o in opts: o['visibility']=value
+        c.configure({'name_options':opts}); refresh()
+    def toggle_score():
+        cfg,_=c.snapshot(); on=c.score_enabled(cfg) and cfg['score_display']=='named'
+        c.configure({'casual_score':not on,'score_display':'hidden' if on else 'named'}); refresh()
+    def toggle_music():
+        cfg,_=c.snapshot(); c.configure({'music_popup':not cfg['music_popup']}); refresh()
+    def toggle_quotes():
+        cfg,_=c.snapshot(); settings=quotes.settings(cfg)
+        settings['enabled']=not bool(settings['enabled'])
+        c.configure({'quotes':settings}); refresh()
+    buttons=[]
+    for label,fn in [('Show names next to wins',toggle_names),('Show named X-X score',toggle_score),('Show custom music notification',toggle_music),('Show win quotes',toggle_quotes)]:
+        row=tk.Frame(box,bg=e._PANEL); row.pack(fill='x',pady=3)
+        e._label(row,label).pack(side='left'); b=e._button(row,'OFF',fn,width=7); b.pack(side='right'); buttons.append(b)
+    e._button(box,'Win Quotes settings',open_quotes).pack(anchor='w',pady=3)
+    score=tk.StringVar(value='0 - 0')
+    tk.Label(box,textvariable=score,bg=e._PANEL,fg=e._ACCENT,font=('Segoe UI',22,'bold')).pack(pady=4)
+    e._button(box,'Reset Score',c.reset_score).pack()
+    def refresh():
+        nonlocal syncing
+        cfg,_=c.snapshot(); syncing=True
+        try:
+            for i,n in enumerate(cfg['names']):
+                last[i]=n
+                if names[i].get()!=n: names[i].set(n)
+        finally: syncing=False
+        flags=[all(o['visibility']=='always' for o in cfg['name_options']),c.score_enabled(cfg) and cfg['score_display']=='named',cfg['music_popup'],bool(quotes.settings(cfg)['enabled'])]
+        for b,on in zip(buttons,flags): b.configure(text='ON' if on else 'OFF',bg='#173d32' if on else e._PANEL_2,fg='#8ce8bb' if on else e._TEXT)
+        counts=e.get_hud_editor_runtime_state()['first_to_counts']; score.set(f"{counts['P1']} - {counts['P2']}")
+    def poll():
+        if w.winfo_exists(): refresh(); w.after(500,poll)
+    poll()
+
+def open_quotes():
+    tk_call(lambda root: _show(root, 'editor', '__quotes__'))
+
+
+def _build_quotes(box, w):
+    from tvcgui.features.overlay import editor as e
+    cfg=quotes.settings(c.snapshot()[0]); roster={n:i for i,n in quotes.ROSTER.items()}
+    def update(**kw):
+        current=quotes.settings(c.snapshot()[0]); current.update(kw); c.configure({'quotes':current})
+    e._label(box,'WIN QUOTES',bold=True,size=12).pack(anchor='w',pady=(0,6))
+    enabled=tk.BooleanVar(value=cfg['enabled'])
+    tk.Checkbutton(box,text='Show win quotes after victory',variable=enabled,command=lambda:update(enabled=enabled.get()),bg=e._PANEL,fg=e._TEXT,selectcolor=e._FIELD,activebackground=e._PANEL).pack(anchor='w')
+    ratio=tk.IntVar(value=cfg['ratio']); ratio_label=tk.StringVar()
+    def change_ratio(*args):
+        n=ratio.get(); ratio_label.set(f'General {100-n}%   |   Character-specific {n}%'); update(ratio=n)
+    tk.Label(box,textvariable=ratio_label,bg=e._PANEL,fg=e._TEXT).pack(anchor='w')
+    tk.Scale(box,from_=0,to=100,orient='horizontal',variable=ratio,showvalue=False,bg=e._PANEL,fg=e._TEXT,highlightthickness=0,command=change_ratio).pack(fill='x'); ratio_label.set(f'General {100-ratio.get()}%   |   Character-specific {ratio.get()}%')
+    e._label(box,'Quotes appear after KO and stay until match exit.').pack(anchor='w',pady=(2,4))
+    e._label(box,'Quote source').pack(anchor='w'); source=tk.StringVar(value=cfg['source'])
+    src=ttk.Combobox(box,textvariable=source,values=['Original only','Original + Custom','Prefer Custom','Custom only'],state='readonly'); src.pack(fill='x'); src.bind('<<ComboboxSelected>>',lambda ev:update(source=source.get()))
+    e._button(box,'Customize quote appearance',lambda:open_editor('quote')).pack(anchor='w',pady=5)
+    e._label(box,'Browse original quotes / choose custom context',bold=True).pack(anchor='w',pady=(8,2))
+    speaker=tk.StringVar(value='Ryu'); kind=tk.StringVar(value='general'); target=tk.StringVar(value='Chun-Li')
+    for label,var,values in [('Speaker',speaker,list(roster)),('Context',kind,['general','matchup','teammate']),('Target (ignored for general)',target,list(roster))]:
+        row=tk.Frame(box,bg=e._PANEL); row.pack(fill='x',pady=2); e._label(row,label).pack(side='left'); ttk.Combobox(row,textvariable=var,values=values,state='readonly',width=23).pack(side='right')
+    e._label(box,'Original Quote Browser',bold=True).pack(anchor='w',pady=(6,2))
+    browser_status=tk.StringVar()
+    tk.Label(box,textvariable=browser_status,bg=e._PANEL,fg=e._TEXT,anchor='w',justify='left',wraplength=530).pack(fill='x')
+    browser_frame=tk.Frame(box,bg=e._PANEL); browser_frame.pack(fill='x')
+    browser=tk.Listbox(browser_frame,height=4,bg=e._FIELD,fg=e._TEXT,exportselection=False)
+    browser_bar=ttk.Scrollbar(browser_frame,orient='vertical',command=browser.yview)
+    browser.configure(yscrollcommand=browser_bar.set); browser_bar.pack(side='right',fill='y'); browser.pack(side='left',fill='both',expand=True)
+    preview=tk.Text(box,height=4,bg=e._FIELD,fg=e._TEXT,wrap='word',state='disabled'); preview.pack(fill='x',pady=3)
+    originals=[]
+    def selected_original():
+        sel=browser.curselection()
+        return originals[sel[0]] if sel and sel[0]<len(originals) else None
+    def show_original(ev=None):
+        item=selected_original()
+        preview.configure(state='normal'); preview.delete('1.0','end')
+        if item: preview.insert('1.0',item['text'])
+        preview.configure(state='disabled')
+        copy_button.configure(state='normal' if item else 'disabled')
+    def refresh_original(*args):
+        originals[:]=quotes.original_quotes(roster.get(speaker.get()),kind.get(),roster.get(target.get()))
+        browser.delete(0,'end')
+        for item in originals:
+            browser.insert('end',f"Slot {item['slot']} | {item['text']}")
+        note='General slot meanings are provisional.' if kind.get()=='general' else 'Only eligible original quotes are shown.'
+        browser_status.set(f'{len(originals)} original quote(s). {note}' if originals else 'No eligible original quote for this context. You can still create your own.')
+        if originals: browser.selection_set(0)
+        show_original()
+    def copy_original():
+        item=selected_original()
+        if not item: return
+        if entry.get('1.0','end-1c').strip() and not messagebox.askyesno('Win Quotes','Replace the current draft with this original quote?',parent=w): return
+        listing.selection_clear(0,'end'); entry.delete('1.0','end'); entry.insert('1.0',item['text']); entry.focus_set()
+    copy_button=e._button(box,'Use as custom draft',copy_original); copy_button.pack(anchor='w',pady=(0,5))
+    browser.bind('<<ListboxSelect>>',show_original)
+    e._label(box,'Custom quotes (up to 240 characters)',bold=True).pack(anchor='w')
+    entry=tk.Text(box,height=4,bg=e._FIELD,fg=e._TEXT,insertbackground=e._TEXT,wrap='word'); entry.pack(fill='x',pady=4)
+    list_frame=tk.Frame(box,bg=e._PANEL); list_frame.pack(fill='x')
+    listing=tk.Listbox(list_frame,height=6,bg=e._FIELD,fg=e._TEXT,exportselection=False)
+    list_bar=ttk.Scrollbar(list_frame,orient='vertical',command=listing.yview); listing.configure(yscrollcommand=list_bar.set)
+    list_bar.pack(side='right',fill='y'); listing.pack(side='left',fill='both',expand=True)
+    def refresh():
+        listing.delete(0,'end')
+        for item in quotes.settings(c.snapshot()[0])['custom']:
+            listing.insert('end',f"{quotes.ROSTER[item['speaker']]} | {item['kind']} | {quotes.ROSTER.get(item['target'],'-')} | {item['text']}")
+    def selection():
+        sel=listing.curselection(); return sel[0] if sel else None
+    def load_selected(ev=None):
+        i=selection()
+        if i is None:return
+        item=quotes.settings(c.snapshot()[0])['custom'][i]; speaker.set(quotes.ROSTER[item['speaker']]); kind.set(item['kind']); target.set(quotes.ROSTER.get(item['target'],'Chun-Li')); entry.delete('1.0','end'); entry.insert('1.0',item['text'])
+    listing.bind('<<ListboxSelect>>',load_selected)
+    def save_item(replace=False):
+        items=quotes.settings(c.snapshot()[0])['custom']; item=dict(speaker=roster[speaker.get()],kind=kind.get(),target=roster[target.get()],text=entry.get('1.0','end-1c'))
+        i=selection()
+        if replace and i is not None: items[i]=item
+        else: items.append(item)
+        try: update(custom=quotes.validate_custom(items)); refresh()
+        except ValueError as exc: messagebox.showerror('Win Quotes',str(exc),parent=w)
+    def remove():
+        i=selection()
+        if i is not None:
+            items=quotes.settings(c.snapshot()[0])['custom']; del items[i]; update(custom=items); refresh()
+    def transfer(export):
+        try:
+            if export:
+                path=filedialog.asksaveasfilename(parent=w,defaultextension='.json',filetypes=[('Quote pack','*.json')])
+                if path: Path(path).write_text(json.dumps(quotes.settings(c.snapshot()[0])['custom'],indent=2),encoding='utf8')
+            else:
+                path=filedialog.askopenfilename(parent=w,filetypes=[('Quote pack','*.json')])
+                if path:
+                    if Path(path).stat().st_size>2_000_000: raise ValueError('Quote pack too large')
+                    items=quotes.validate_custom(json.loads(Path(path).read_text(encoding='utf8')))
+                    update(custom=quotes.validate_custom(quotes.settings(c.snapshot()[0])['custom']+items)); refresh()
+        except (OSError,ValueError,TypeError) as exc: messagebox.showerror('Win Quotes',str(exc),parent=w)
+    buttons=tk.Frame(box,bg=e._PANEL); buttons.pack(fill='x',pady=4)
+    for label,fn in [('Add',save_item),('Update',lambda:save_item(True)),('Remove',remove),('Import',lambda:transfer(False)),('Export',lambda:transfer(True))]: e._button(buttons,label,fn).pack(side='left',padx=2)
+    refresh()
+    for var in (speaker,kind,target): var.trace_add('write',refresh_original)
+    refresh_original()

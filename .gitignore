@@ -153,7 +153,7 @@ venv/
 *.before-*
 *.previous.csv
 
-# Explicitly preserve the recompilation archive
-!/TvC_Recomp Package.zip
-
 # END CONTINUO GITHUB CLEANUP
+
+# Local recovery archive from repository cleanup
+/.cleanup-recovery/

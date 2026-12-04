@@ -14,6 +14,7 @@ from collections import OrderedDict
 from datetime import datetime
 import pygame
 from tvcgui.core.subprocess_compat import frozen_exe
+from tvcgui.runtime import performance as _perf_monitor  # CONTINUO_V29_PERFORMANCE
 
 
 from tvcgui.core.paths import resource_path
@@ -2212,7 +2213,10 @@ def legacy_main():
     # ------------------------------------------------------------------
     # Main loop
     # ------------------------------------------------------------------
+    from tvcgui.runtime import state_service as runtime_v2
+    runtime_v2.install_hooks()
     while running:
+        runtime_v2.sample()
         _frame_perf_start = time.perf_counter()
         now  = time.time()
         t_ms = pygame.time.get_ticks()
@@ -2768,10 +2772,10 @@ def legacy_main():
         # normal CPU/controller path alone. FULL is applied only after a whole
         # team is KO'd, then automatically drops back to SAFE when both teams
         # are live again. This keeps Arcade CPU behavior native before the KO.
-        if bool(ko_control_full_enabled):
+        if bool(ko_control_full_enabled) or getattr(tick_ko_control_auto, "v2_mode", None) in ("safe", "full", "restore_pending"):
             try:
                 ko_control_live_active, ko_control_patch_watch_last, _ko_auto_result, _ko_auto_state = tick_ko_control_auto(
-                    True,
+                    bool(ko_control_full_enabled),
                     bool(ko_control_live_active),
                     snaps,
                     now,
@@ -2801,6 +2805,7 @@ def legacy_main():
                         print(f"[ko control] auto patch apply incomplete: {_ko_auto_result}", flush=True)
             except Exception as _ko_auto_error:
                 if frame_idx % 120 == 0:
+                    runtime_v2.error('KO Control',_ko_auto_error,True)
                     print(f"[ko control] auto mode failed: {_ko_auto_error!r}", flush=True)
 
         # Projectile-backed move-level detection. Charged/leveled actions often
@@ -3132,6 +3137,9 @@ def legacy_main():
             and _win_counter_teams["P1"]
             and _win_counter_teams["P2"]
         )
+        _runtime_u, _runtime_o = runtime_v2.snapshot()
+        _intro_win_roster_ready = _win_counter_match_active
+        _win_counter_match_active = bool(_win_counter_match_active and _runtime_o and _runtime_o.status == "sampled" and _runtime_o.director and _runtime_o.phase in (4,9,12,11))
         # Yami's appended roster route does not share the normal HUD resource
         # lifetime.  The Win Counter writes texture-pane addresses, so fail
         # closed before any write/freeze tick when a Yami is in either team.
@@ -3166,9 +3174,11 @@ def legacy_main():
         if tick_hud_editor_state is not None:
             _perf_section_start = time.perf_counter()
             try:
-                tick_hud_editor_state(now=now, snaps=snaps)
+                tick_hud_editor_state(now=now, snaps=snaps,
+                    early_intro=bool(_intro_win_roster_ready and not _win_counter_unsafe_ids))
             except Exception as e:
                 if frame_idx % 60 == 0:
+                    runtime_v2.error("HUD scoring",e,True)
                     print(f"[hud editor] persistent tick failed: {e!r}")
             _perf_warn("hud_editor_tick", _perf_section_start)
 
@@ -4235,7 +4245,14 @@ def legacy_main():
                 ko_dol_patch_index = -1
                 idle_restore_hold_until_by_slot.clear()
                 ko_global_hold_baseline = None
-                result = apply_ko_control_auto_mode("safe" if ko_control_full_enabled else "off", verify=True)
+                runtime_v2.sample()
+                _runtime_u, _runtime_o = runtime_v2.snapshot()
+                tick_ko_control_auto.v2_mode = 'restore_pending'
+                if _runtime_o is not None and _runtime_o.status == 'sampled':
+                    result = apply_ko_control_auto_mode("off", verify=True)
+                    if result.get('ok'): tick_ko_control_auto.v2_mode = 'off'
+                else:
+                    result = {'ok':False, 'name':'KO Control', 'note':'Waiting for verified TvC memory'}
                 ko_control_patch_watch_last = now if ko_control_full_enabled else 0.0
                 if ko_control_full_enabled and not bool(result.get("ok")):
                     ko_control_full_enabled = False
@@ -4907,6 +4924,8 @@ def legacy_main():
             "connection_scan": _connection_ms,
             "frame": (_frame_work_end - _frame_perf_start) * 1000.0,
         }
+        if _perf_monitor.ENABLED:
+            _perf_monitor.gui_frame(_gui_sections, hud=bool(overlay_enabled), hitboxes=any(hitbox_slots.values()), mission=bool(mission_mgr.active_slot), ko=bool(ko_control_full_enabled), overlay_process=bool(master_overlay_active))
         if _gui_sections["frame"] > gui_perf_max_ms["frame"]:
             gui_perf_max_ms = _gui_sections
         if now >= gui_perf_next_event:
@@ -5029,7 +5048,23 @@ def legacy_main():
 
 
 def main():
-    legacy_main()
+    _perf_monitor.start("main", dolphin_pid=lambda: (lambda info: info.get("pid") if info.get("latched") else None)(dolphin_platform.mem2_latch_info()))
+    from tvcgui.runtime import state_service as runtime_v2
+    runtime_v2.install_hooks()
+    try:
+        legacy_main()
+    except Exception as exc:
+        runtime_v2.error('main',exc)
+        raise
+    finally:
+        try:
+            if getattr(tick_ko_control_auto,'v2_mode',None) in ('safe','full','restore_pending'):
+                from tvcgui.platform import dolphin as _runtime_io
+                if _runtime_io.rbytes(0x80000000,6)==b'STKE08':
+                    apply_ko_control_auto_mode('off',verify=True)
+        except Exception as exc:
+            runtime_v2.error('KO Control shutdown',exc)
+        _perf_monitor.stop()
 
 
 if __name__ == "__main__":
@@ -5040,8 +5075,4 @@ if __name__ == "__main__":
         print("\n[main crash]")
         print(f"error={e!r}")
         traceback.print_exc()
-        try:
-            input("\nCrash detected. Press Enter to close...")
-        except EOFError:
-            pass
         raise

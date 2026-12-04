@@ -20,6 +20,7 @@ import time
 from typing import Any
 
 from tvcgui.core.paths import user_data_path
+from tvcgui.runtime import performance as _perf_monitor  # CONTINUO_V29_PERFORMANCE
 from tvcgui.core.constants import SLOTS, OFF_MAX_HP, OFF_CUR_HP, OFF_CHAR_ID, CHAR_NAMES
 from tvcgui.features.combat.meter import METER_ADDR_P1, METER_ADDR_P2
 from tvcgui.features.audio.ax_bgm_gate import AxBgmGate
@@ -283,7 +284,7 @@ def _read_environment(io: Any) -> dict:
     stage_ui_live = (stage_menu and stage_cursor_live and
                      select_scene_state == 0 and character_ui_state == 0)
     character_ui_live = (stage_menu and select_scene_state == 1 and
-                         character_ui_state == 1)
+                         character_ui_state in (0, 1, 2))
     if (stage_ui_live or character_ui_live) and (u32(STAGE_MENU_PTR) != root or
                                                   u32(SELECT_SCENE_GLOBAL) != select_scene_state):
         stage_ui_live = character_ui_live = False
@@ -1098,6 +1099,7 @@ class MusicController:
         names = ([item.folder] if item else []) + list(legacy)
         return [self._dir_for(path) for path in dict.fromkeys(names)]
 
+    @_perf_monitor.span('audio.playlist_lookup')
     def _songs(self, paths: list[Path]) -> list[Path]:
         """Merge matching folders without a cap, ignoring duplicate *paths*.
 
@@ -1575,6 +1577,7 @@ class MusicController:
         self._loop_segment_start = 0.0
         self._loop_started_at = 0.0
 
+    @_perf_monitor.span('audio.load_play')
     def _play_music_segment(self, song: Path, *, start: float, loops: int,
                             fade_ms: int = 0) -> None:
         options = {'loops': loops, 'fade_ms': fade_ms}
@@ -1663,19 +1666,54 @@ class MusicController:
         except Exception:
             return True
 
+    def _runtime_prearm_mute(self, update, observation):
+        """Mute intent leads playlist ownership; never infer a song from this cue."""
+        if (not self.enabled or self._mode != 'auto' or self._output != 'custom'
+                or self._resource_override is not None or update is None
+                or observation is None or observation.status != 'sampled'):
+            return
+        scene = update.state.scene
+        eligible = (scene in ('STAGE_SELECT', 'CHARACTER_SELECT') or
+                    (scene == 'BATTLE' and observation.phase == -1))
+        if not eligible:
+            return  # release only on a fully accepted context, not a raw blip
+        if getattr(self, '_runtime_prearm', False):
+            return
+        if (getattr(self, '_failed_playlist', None) is not None and
+                self.clock() - self._failed_playlist_at < FAILED_PLAYLIST_RETRY_SECONDS):
+            return  # honor fail-open during a known decoder failure
+        if not self._any_battle_music():
+            return
+        self._runtime_prearm = True
+        self._requested_mute = True
+        self._choose_native_fallback(False)
+        self._prioritize_mute()
+        self._last_audio = float('-inf')
+        self._audio_wakeup.set()
+        from tvcgui.runtime import state_service as runtime
+        runtime.record('MUSIC_PREARM', scene=scene, phase=observation.phase,
+                       generation=update.state.generation)
+
+    def _runtime_prearm_active(self):
+        return bool(getattr(self, '_runtime_prearm', False) and self.enabled
+                    and self._mode == 'auto' and self._output == 'custom'
+                    and self._resource_override is None)
+
+    def _set_context_mute(self, want_custom):
+        prearm = self._runtime_prearm_active()
+        self._choose_native_fallback(self._output == 'custom' and not want_custom and not prearm)
+        self._requested_mute = self._output == 'no_bgm' or want_custom or prearm
+
+    @_perf_monitor.span('audio.maintain')
     def _maintain_bgm(self, *, force: bool = False) -> None:
         """Target only the two verified AX BGM voices, never the global float."""
         now = self.clock()
-        interval = (AX_PENDING_RETRY_INTERVAL if self._requested_mute and
-                    now < self._mute_urgent_until else
-                    AX_MATCH_VERIFY_INTERVAL if self._requested_mute and self._match_latched
-                    else BOUNDARY_INTERVAL if self._requested_mute and
-                    self._observed.get('scene') in ('menu', 'character_select', 'stage_select', 'loading')
-                    else 0.15)
+        prearm = self._runtime_prearm_active()
+        interval = AX_MATCH_VERIFY_INTERVAL if (self._requested_mute or prearm) else 0.15
         if not force and now - self._last_mute_check < interval:
             return
         self._last_mute_check = now
-        mute = bool(self.enabled and self._requested_mute and not self._native_fallback)
+        mute = bool(self.enabled and (prearm or (self._requested_mute and not self._native_fallback)))
         # Do not perform any writes if BGM is not requested and we own none.
         if not mute and not self._ax_gate.needs_restore:
             self._native_zero_confirmed = False
@@ -1691,6 +1729,11 @@ class MusicController:
                                      rerouted=getattr(result, 'rerouted', False),
                                      write_protected=protected, detail=result.text,
                                      track=self._current_file)
+            from tvcgui.runtime import state_service as runtime
+            runtime.record('MUSIC_GATE_STATE', scene=self._observed.get('scene'),
+                           phase=self._last_native_phase, prearm=prearm, requested=mute,
+                           muted=result.muted, found=result.found, protected=protected,
+                           reason=result.text)
             session_recorder.capture_event(now, 'music_gate', {
                 'muted': result.muted, 'found': getattr(result, 'found', None),
                 'rerouted': getattr(result, 'rerouted', False),
@@ -1700,7 +1743,8 @@ class MusicController:
         live_rebuild = (self._match_latched and self._fight_opened and
                         not self._match_end_seen and not self._round_transition_seen)
         if mute and result.muted:
-            if (getattr(result, 'rerouted', False) and live_rebuild
+            if ('runtime_generation' not in (self._observed.get('evidence') or {})
+                    and getattr(result, 'rerouted', False) and live_rebuild
                     and self._ax_rebuild_match_candidate
                     and self._pending_match_boundary):
                 # A direct restart can rebuild the native AX voices before
@@ -1827,12 +1871,106 @@ class MusicController:
                     'latest_sequence': self._research_operation_sequence,
                     'lost': max(0, oldest - sequence - 1)}
 
+    @_perf_monitor.span('audio.runtime_boundary')
+    def _accept_runtime_observation(self, reading):
+        """Verified runtime ownership is the boundary; no second debounce."""
+        ev = reading['evidence']
+        phase = ev.get('native_phase')
+        generation = ev['runtime_generation']
+        scene = reading['scene']
+        previous = self._observed
+        accepted = dict(reading, evidence=dict(ev))
+        new_match = False
+        if scene in ('loading', 'battle'):
+            if phase not in (0, 1, 2, 3, 4):
+                return  # phase -1: keep the previous context until intro 0
+            if reading.get('stage') is None:
+                return  # do not guess a stage identity
+            self._runtime_prearm = False  # verified intro/active stage owns the next playlist
+            new_match = (getattr(self, '_runtime_music_generation', None) != generation
+                         or not self._match_latched)
+            if new_match:
+                self._runtime_music_generation = generation
+                self._match_serial += 1
+                self._match_playlist_advance_pending = True
+                self._interrupted_track = None
+                self._opening_character = None
+                self._opening_team_slots.clear()
+                self._locked_fighter = None
+                self._fight_opened = False
+                self._fight_point_reads = 0
+                self._match_end_seen = False
+                self._match_zero_hp_seen = False
+                self._winner_music_ready = False
+                self._round_transition_seen = False
+                self._pending_match_boundary = False
+                self._ax_rebuild_match_candidate = False
+                self._last_match_boundary_reason = 'runtime_intro_generation'
+            self._match_latched = True
+            self._verified_live_stage = reading['stage']
+            if reading.get('fighters'):
+                self._verified_live_roster = dict(reading['fighters'])
+            if phase == 4:
+                if ev.get('both_points_idle'):
+                    self._fight_opened = True
+                elif not self._fight_opened:
+                    self._fight_point_reads = self._fight_point_reads + 1 if ev.get('both_points_live') else 0
+                    self._fight_opened = self._fight_point_reads >= 2
+        elif scene == 'winner' and phase in (9, 12):
+            # V2.6: phase 11 transfers to the winner playlist even if the director survives.
+            self._match_end_seen = True
+            if self._match_latched:
+                accepted['scene'] = 'battle'
+                accepted['stage'] = self._verified_live_stage
+                accepted['fighters'] = dict(self._verified_live_roster)
+                accepted['points'] = dict(previous.get('points') or {})
+                accepted['evidence']['both_points_idle'] = False
+        else:
+            # Actual verified frontend/results ownership ends the battle context.
+            if scene not in ('stage_select', 'character_select'):
+                self._runtime_prearm = False
+            self._match_latched = False
+            self._fight_opened = False
+            self._fight_point_reads = 0
+            self._pending_match_boundary = False
+            self._match_playlist_advance_pending = False
+            self._match_end_seen = False
+            self._winner_music_ready = scene == 'winner'
+            self._verified_live_stage = None
+            self._verified_live_roster = {}
+            self._opening_character = None
+            accepted['stage'] = None
+        self._menu_exit_pending = False
+        self._menu_return_reads = 0
+        self._unknown_match_reads = 0
+        # loading->battle at phase 4 is NOT an audio context change.
+        def context(r):
+            sc = r.get('scene')
+            return ('battle', r.get('stage')) if sc in ('loading','battle') else (sc, None)
+        changed = new_match or context(previous) != context(accepted)
+        self._observed = accepted
+        self._has_initial_observation = True
+        if changed:
+            self._runtime_music_cut = True
+            self._prioritize_mute()
+            self._last_audio = float('-inf')
+            self._research_operation('scene_boundary', previous_scene=previous.get('scene'),
+                scene=accepted['scene'], stage=accepted.get('stage'), phase=phase,
+                match_serial=self._match_serial, boundary_reason='shared_runtime')
+            from tvcgui.runtime import state_service as runtime
+            runtime.record('MUSIC_BOUNDARY', scene=accepted['scene'], phase=phase,
+                stage=accepted.get('stage'), generation=generation, new_match=new_match)
+        self._audio_wakeup.set()
+
     def _accept_observation(self, reading: dict) -> None:
         """Apply the current match ID at phase 4 and the winner SSD at result.
 
         Loader stage writes during KO/results belong to the next match and
         cannot replace the music until select or the next live phase 4.
         """
+        if 'runtime_generation' in (reading.get('evidence') or {}):
+            self._accept_runtime_observation(reading)
+            return
         scene = reading.get('scene', 'unknown')
         ev = reading.get('evidence') or {}
         phase = ev.get('native_phase')
@@ -1915,10 +2053,7 @@ class MusicController:
                 isinstance(row, dict) and row.get('cur') == 0
                 for row in (reading.get('health') or {}).values()):
             self._match_zero_hp_seen = True
-        reset_after_finished_match = (
-            self._match_zero_hp_seen
-            and bool(ev.get('rematch_reset_signature'))
-        )
+        reset_after_finished_match = False  # native lifecycle owns match boundaries
         if self._match_latched and reset_after_finished_match:
             # Arm the playlist as soon as the full reset is observed. The
             # menu/result scene can remain cached while the phase-4 read and
@@ -2010,7 +2145,7 @@ class MusicController:
             restart_loading = (scene == 'loading' and stage is not None and phase in (1, 2, 3)
                                and self._loader_progress == 2 and not self._round_transition_seen)
             if (restart_loading or
-                    ((self._match_end_seen or self._match_zero_hp_seen)
+                    (self._match_end_seen
                      and phase is not None and phase <= 3)):
                 # Don't require fighter structs or a `loading` scene label:
                 # native loading can temporarily deallocate both teams.
@@ -2184,12 +2319,15 @@ class MusicController:
     def _audio_service_loop(self, stop_event: threading.Event) -> None:
         while not stop_event.is_set():
             try:
+                with self._lock:
+                    if self.enabled and (self._requested_mute or self._runtime_prearm_active()):
+                        self._maintain_bgm()
                 self.tick()
                 # The playlist can stay on its normal cadence; the guest may
                 # rebuild AX voices at any point, including menu transitions.
                 # Recheck the isolated BGM pair independently of scene scans.
                 with self._lock:
-                    if self.enabled and self._requested_mute:
+                    if self.enabled and (self._requested_mute or self._runtime_prearm_active()):
                         self._maintain_bgm()
             except Exception as ex:
                 with self._lock:
@@ -2197,7 +2335,8 @@ class MusicController:
             with self._lock:
                 if not (self.enabled or self._desired_enabled or self._ax_gate.needs_restore):
                     return
-                wait_interval = (AX_MATCH_VERIFY_INTERVAL if self.enabled and self._requested_mute
+                wait_interval = (AX_MATCH_VERIFY_INTERVAL if self.enabled and
+                                 (self._requested_mute or self._runtime_prearm_active())
                                  else TRANSITION_AUDIO_INTERVAL)
             self._audio_wakeup.wait(wait_interval)
             self._audio_wakeup.clear()
@@ -2264,7 +2403,7 @@ class MusicController:
         if phase is not None and 5 <= phase <= 8:
             self._round_transition_seen = True
         self._end_phase_reads = 0
-        if ((self._match_end_seen or self._match_zero_hp_seen)
+        if (self._match_end_seen
                 and phase is not None and phase <= 3):
             self._pending_match_boundary = True
 
@@ -2275,17 +2414,35 @@ class MusicController:
         next_identity_scan = float('-inf')
         next_mem2_prime = float('-inf')
         previous_director = (None, None)
+        previous_runtime_context = None
         cleared_reads = 0
         while not stop_event.wait(BOUNDARY_INTERVAL):
             try:
                 io = self._backend()
-                ptr, phase = _read_director(io)
+                from tvcgui.platform import dolphin as _native_io
+                shared_runtime = io is _native_io
+                if shared_runtime:
+                    from tvcgui.runtime import state_service as _runtime
+                    _runtime.sample()
+                    _u, _o = _runtime.snapshot()
+                    if _o is None or _o.status != 'sampled':
+                        continue
+                    ptr, phase = _o.director, _o.phase
+                    key = (_u.state.scene, _u.state.action, _u.state.generation, phase)
+                    if key != previous_runtime_context:
+                        next_identity_scan = float('-inf')
+                        previous_runtime_context = key
+                else:
+                    ptr, phase = _read_director(io)
             except Exception:
                 continue
             with self._lock:
                 if not self.enabled:
                     continue
-                if ptr == 0 or phase is not None:
+                if shared_runtime:
+                    self._last_native_phase = phase
+                    self._runtime_prearm_mute(_u, _o)
+                elif ptr == 0 or phase is not None:
                     self._observe_native_phase(phase)
                 cleared_reads = cleared_reads + 1 if ptr == 0 and self._match_end_seen else 0
                 confirmed_unload = cleared_reads >= WINNER_UNLOAD_SAMPLES
@@ -2308,12 +2465,22 @@ class MusicController:
             transitioning = (self._pending_match_boundary
                              or (self._match_end_seen and not self._winner_music_ready)
                              or self._observed.get('scene') in ('character_select', 'stage_select', 'loading'))
-            interval = TRANSITION_SAMPLE_INTERVAL if transitioning else SAMPLE_INTERVAL
+            interval = TRANSITION_SAMPLE_INTERVAL if (shared_runtime or transitioning) else SAMPLE_INTERVAL
             next_identity_scan = now + interval
             try:
                 reading = _read_environment(io)
             except Exception:
                 continue
+            if self._io is not None:
+                from tvcgui.platform import dolphin as _native_io
+                if self._io is _native_io:
+                    from tvcgui.runtime import state_service as _runtime
+                    _runtime.sample()
+                    _u, _o = _runtime.snapshot()
+                    _validated = _runtime.music_reading(reading, _u, _o)
+                    if _validated is None:
+                        continue
+                    reading = _validated
             evidence = reading.get('evidence') or {}
             session_recorder.capture_event(self.clock(), 'music_raw', {
                 'scene': reading.get('scene'), 'phase': evidence.get('native_phase'),
@@ -2339,6 +2506,9 @@ class MusicController:
             })
             with self._lock:
                 if not self.enabled:
+                    continue
+                if "runtime_generation" in evidence:
+                    self._accept_observation(reading)
                     continue
                 # Scene stability must not depend on volatile fighter
                 # points/actions, which change precisely when tags occur.
@@ -2385,6 +2555,7 @@ class MusicController:
             self._owns_mute = False
             self.enabled = True
             self._native_fallback = False
+            self._runtime_prearm = False
             self._requested_mute = (self._output == 'no_bgm')
             self._native_zero_confirmed = False
             self._ax_rebuild_match_candidate = False
@@ -2413,6 +2584,8 @@ class MusicController:
             self._round_transition_seen = False
             self._select_since_live = False
             self._loader_progress = 0
+            self._runtime_music_generation = None
+            self._runtime_music_cut = False
             self._match_serial = 0
             self._played_match_serial = 0
             self._tick_match_serial = 0
@@ -2454,6 +2627,7 @@ class MusicController:
             if not self.enabled and not self._ax_gate.needs_restore:
                 return
             self.enabled = False
+            self._runtime_prearm = False
             self._native_fallback = False
             self._requested_mute = False
             self._stop.set()
@@ -2568,6 +2742,7 @@ class MusicController:
             self._last_audio = 0.0
             self._audio_wakeup.set()
 
+    @_perf_monitor.span('audio.tick')
     def tick(self):
         """Host-side playback and bounded BGM verification on the audio service."""
         with self._lock:
@@ -2657,9 +2832,17 @@ class MusicController:
             # Native is the fallback whenever this actual scene/character
             # has no custom track. No song + no other fallback = native NOW.
             want_custom = self._output == 'custom' and bool(tracks)
-            self._choose_native_fallback(self._output == 'custom' and not tracks)
-            self._requested_mute = self._output == 'no_bgm' or want_custom
-            self._maintain_bgm()
+            self._set_context_mute(want_custom)
+            boundary_cut = bool(getattr(self, '_runtime_music_cut', False))
+            if boundary_cut and (owner != self._current_owner or self._match_playlist_advance_pending):
+                if self._current_file:
+                    self._stop_audio(reason='runtime_context_boundary')
+                self._current_owner = None
+                self._interrupted_track = None
+            elif boundary_cut and self._current_file:
+                self._runtime_music_cut = False  # same borrowed playlist, same context
+                boundary_cut = False
+            self._maintain_bgm(force=boundary_cut and self._last_mute_check == float('-inf'))
             stage_to_character = (owner == 'character_select' and
                                   self._current_owner == 'stage_select' and
                                   (self._observed.get('evidence') or {}).get('character_ui_live'))
@@ -2689,6 +2872,12 @@ class MusicController:
             if not self._native_zero_confirmed:
                 # Without verified routing, native audio may still be heard.
                 self._message = f'Waiting for isolated AX BGM gate: {self._mute_status}'
+                if boundary_cut:
+                    key = (self._match_serial, owner, self._mute_status)
+                    if key != getattr(self, '_runtime_gate_wait_key', None):
+                        self._runtime_gate_wait_key = key
+                        from tvcgui.runtime import state_service as runtime
+                        runtime.record('MUSIC_GATE_WAIT', owner=owner, reason=self._mute_status)
                 return
 
             event_changed = (owner.startswith(('characters/', 'low_health/characters/')) and
@@ -2760,8 +2949,10 @@ class MusicController:
                     try:
                         self._audio().music.stop()
                         self._research_operation('stop', track=self._current_file, reason='load_next', result='ok')
+                        load_started = self.clock()
                         self._audio().music.load(str(song))
-                        self._research_operation('load', track=str(song), result='ok')
+                        load_ms = round((self.clock() - load_started) * 1000, 2)
+                        self._research_operation('load', track=str(song), result='ok', elapsed_ms=load_ms)
                         self._audio().music.set_volume(self._live_music_volume())
                         # Character select keeps its chosen song until a real
                         # scene boundary; menu albums still advance on end.
@@ -2773,7 +2964,7 @@ class MusicController:
                         loop_track = (end_mode == 'match' or owner == 'character_select')
                         self._play_music_segment(song, start=first_start,
                                                  loops=0 if loop_setting else -1 if loop_track else 0,
-                                                 fade_ms=160)
+                                                 fade_ms=0 if boundary_cut else 160)
                     except Exception as ex:
                         self._research_operation('track_attempt_failed', track=str(song), result='error', error=str(ex))
                         failures.append(f'{song.name}: {ex!s}')
@@ -2797,6 +2988,12 @@ class MusicController:
                     # to that match. Do not advance it again at FIGHT.
                     self._played_match_serial = playlist_serial
                     self._match_playlist_advance_pending = False
+                    if boundary_cut:
+                        self._runtime_music_cut = False
+                        from tvcgui.runtime import state_service as runtime
+                        runtime.record('MUSIC_PLAY', owner=owner, track=song.name,
+                            phase=(self._observed.get('evidence') or {}).get('native_phase'),
+                            generation=getattr(self, '_runtime_music_generation', None), load_ms=load_ms)
                     self._last_by_owner[owner] = self._track_identity(song)
                     try:
                         self._save_json(self._history_file, {
@@ -2819,6 +3016,8 @@ class MusicController:
                     self._current_file = None
                     self._failed_playlist = (owner, self._playlist_fingerprint(tracks))
                     self._failed_playlist_at = now
+                    self._runtime_prearm = False
+                    self._requested_mute = False
                     self._choose_native_fallback(True)
                     self._maintain_bgm(force=True)
                     self._message = f'Could not play any of {len(tracks)} tracks for {owner}: {failures[0]}'

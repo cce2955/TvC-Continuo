@@ -1,4 +1,53 @@
 {
+  "quotes": {
+    "enabled": true,
+    "ratio": 70,
+    "source": "Original + Custom",
+    "custom": []
+  },
+  "font": "user_a7023d9527f304e3",
+  "score_display": "named",
+  "casual_score": true,
+  "winner_visible": true,
+  "templates": {},
+  "text_visible": true,
+  "music_note": true,
+  "music_prefix": "",
+  "music_upper": false,
+  "music_seconds": 4.0,
+  "set_title": "",
+  "wording": {},
+  "name_options": [
+    {
+      "text_visible": true,
+      "music_note": true,
+      "music_prefix": "",
+      "music_upper": false,
+      "music_seconds": 4.0,
+      "set_title": "",
+      "wording": {},
+      "visibility": "always",
+      "prefix": "",
+      "suffix": "",
+      "opacity": 100,
+      "animation": "inherit"
+    },
+    {
+      "text_visible": true,
+      "music_note": true,
+      "music_prefix": "",
+      "music_upper": false,
+      "music_seconds": 4.0,
+      "set_title": "",
+      "wording": {},
+      "visibility": "always",
+      "prefix": "",
+      "suffix": "",
+      "opacity": 100,
+      "animation": "inherit"
+    }
+  ],
+  "link_names": false,
   "notifications": {
     "match_point": false,
     "streak": false,
@@ -10,7 +59,7 @@
   "broadcast_text": "test",
   "branding_text": "test",
   "music_popup": true,
-  "target": 1,
+  "target": 2,
   "preserve": true,
   "rotation": "winner",
   "double_ko": 0,
@@ -18,7 +67,7 @@
   "rainbow": true,
   "layout": {
     "p1": [
-      -225.0,
+      -253.0,
       85.0,
       20.0,
       "FFFFFF",
@@ -26,7 +75,7 @@
       "center"
     ],
     "p2": [
-      250.0,
+      234.0,
       85.0,
       20.0,
       "FFFFFF",
@@ -101,6 +150,14 @@
       25,
       -180,
       20,
+      "FFFFFF",
+      1.5,
+      "center"
+    ],
+    "quote": [
+      25,
+      -225,
+      16,
       "FFFFFF",
       1.5,
       "center"

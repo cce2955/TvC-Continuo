@@ -38,6 +38,7 @@ from ctypes import wintypes
 import dolphin_memory_engine as dme
 from tvcgui.core.constants import MEM1_LO, MEM1_HI, MEM2_LO, MEM2_HI
 from tvcgui.core.paths import user_data_path
+from tvcgui.runtime import performance as _perf_monitor  # CONTINUO_V29_PERFORMANCE
 
 # Character-select write quarantine is controlled by main.py. It blocks tool-side
 # emulated-memory writes while the select scene is active and records attempts.
@@ -1043,6 +1044,7 @@ def _clamp_read_range(addr, size):
 # READ FUNCTIONS
 # ============================================================
 
+@_perf_monitor.memory_io("read")
 def rbytes(addr, size):
     ok, base, span = _clamp_read_range(addr, size)
     if not ok or span <= 0:
@@ -1107,6 +1109,7 @@ def rdf32(addr):
 # WRITE FUNCTIONS
 # ============================================================
 
+@_perf_monitor.memory_io("write")
 def wbytes(addr, data, *, bypass_quarantine: bool = False):
     if not addr_in_ram(addr):
         return False

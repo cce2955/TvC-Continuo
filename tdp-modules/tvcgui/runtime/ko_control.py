@@ -1011,17 +1011,16 @@ KO_CONTROL_SAFE_PACKET = POST_KO_CONTROL_PACKET
 # Commit f971adb's V41 packet covers result state 11. The live stuck case also
 # enters state 12: 0x80076820 skips the controller reader there, and 0x80076A80
 # strips direction bits. Keep those two result-only gates in FULL.
-KO_CONTROL_FULL_PACKET = (
-    POST_KO_CONTROL_PACKET
-    + FORCE_RESULT_PAD_ROUTE
-    + FORCE_PAD_READ
-    + NO_A7C_CLEAR
-    + KEEP_RESULT_DIRECTIONS
-    + FORCE_BUFFER_BUILD
-    + NO_LATE_13D0_CLEAR
-    + NO_ZERO_R31
+# V2.7: exact 14-word FULL payload from f971adb reference.
+# Retain later original words in the restore table so an old V2.6 session
+# cannot leave its two extra gates modified.
+KO_V27_REFERENCE_FULL = (
+    POST_KO_CONTROL_PACKET + FORCE_PAD_READ + NO_A7C_CLEAR
+    + FORCE_BUFFER_BUILD + NO_LATE_13D0_CLEAR + NO_ZERO_R31
     + KO_RESULT_RESOLVER_UNLOCK_PACKET
 )
+KO_CONTROL_FULL_PACKET = KO_V27_REFERENCE_FULL
+
 
 KO_DOL_PATCH_TESTS = (
     {
@@ -1140,13 +1139,29 @@ def apply_ko_control_auto_mode(mode: str, *, verify: bool = True) -> dict:
     elif mode == "full":
         payload = KO_CONTROL_FULL_PACKET
 
-    packet = KO_DOL_ORIGINALS_U32 + tuple(payload)
+    packet = tuple({**dict(KO_DOL_ORIGINALS_U32), **dict(payload)}.items())
+    # Do not overwrite unrelated code modifications or an unreadable instruction.
+    allowed = {a: {v} for a, v in KO_DOL_ORIGINALS_U32}
+    for a,v in KO_CONTROL_SAFE_PACKET + KO_CONTROL_FULL_PACKET + FORCE_RESULT_PAD_ROUTE + KEEP_RESULT_DIRECTIONS:
+        allowed.setdefault(a,set()).add(v)
+    conflicts=[]
+    changed=[]
+    for a,v in packet:
+        actual=rd32(a)
+        if actual not in allowed.get(a,()): conflicts.append((a,actual,v))
+        elif actual!=v: changed.append((a,v))
+    if conflicts:
+        return dict(ok=False,name='KO Control signature mismatch',state=mode,wrote=0,total=len(packet),failed=conflicts,note='Unexpected or unreadable code; no writes attempted')
 
+    # KO_V28_STABLE_PACKET: a periodic audit must not briefly restore stock
+    # instructions. Keep the complete target image stable for cache testing.
+    # The signature guard above still rejects unexpected words before writing.
     wrote, verified, failed, total = _write_code_packet_count(
-        packet,
-        verify=verify,
-        key=f"ko:auto:{mode}",
+        tuple(changed), verify=verify, key=f"ko:stable:{mode}",
     )
+    final_failed=[(a,actual,v) for a,v in packet if (actual:=rd32(a))!=v]
+    failed.extend(final_failed)
+    final_ok=not final_failed
 
     critical_expected = dict(payload)
     critical_reads = {}
@@ -1168,7 +1183,7 @@ def apply_ko_control_auto_mode(mode: str, *, verify: bool = True) -> dict:
         "full": "KO Control FULL active",
     }.get(mode, "KO Control")
     return {
-        "ok": wrote == total and (not verify or verified == total) and critical_ok,
+        "ok": wrote == total and (not verify or verified == total) and critical_ok and final_ok,
         "name": name,
         "short": "KO Ctrl",
         "note": f"top-dock auto mode -> {mode}",
@@ -1396,6 +1411,24 @@ def _ko_ctrl_snap_u32(snap: dict, key: str, base: int, off: int, default: int = 
     return int(default) & 0xFFFFFFFF
 
 
+# The native action dispatcher at 0x80046F40 compares +0x218 with +0x1E8.
+# Do not make those equal ourselves: it would skip the native action setup.
+KO_V26_NEUTRAL_INITIALIZED: set[int] = set()
+
+def _ko_v26_request_idle(base):
+    # Match the narrow action commit shape at 0x80049098..0x800490C0.
+    # Preserve the last-dispatched action, animation/sequence state and timers.
+    old=rd32(base+0x1E8)
+    flags=rd32(base+0x60)
+    pending=rd32(base+0x5C)
+    if old not in KO_SURVIVOR_RESULT_ACTIONS or flags is None or pending is None:
+        return 0
+    wrote=0
+    if pending and _ko_wd32(base+0x5C,0):wrote+=1
+    if flags & 0x20 and _ko_wd32(base+0x60,flags & ~0x20):wrote+=1
+    if _ko_wd32(base+0x1E8,1):wrote+=1
+    return wrote
+
 def _ko_ctrl_release_survivors(snaps: dict, state: dict, now: float, baseline_by_slot: dict | None = None) -> dict:
     """Clear the live winner result lock and escape action 0x2A.
 
@@ -1434,8 +1467,9 @@ def _ko_ctrl_release_survivors(snaps: dict, state: dict, now: float, baseline_by
         if not base or base in seen_bases:
             continue
         seen_bases.add(base)
-        hp = _ko_ctrl_snap_u32(snap, "cur", base, 0x28, 0)
-        if hp <= 0:
+        hp = rd32(base + 0x28)
+        max_hp = rd32(base + 0x24)
+        if hp is None or max_hp is None or not 0 < hp <= max_hp <= 80000:
             continue
         point_active = bool(
             snap.get("damage_point_active",
@@ -1446,27 +1480,27 @@ def _ko_ctrl_release_survivors(snaps: dict, state: dict, now: float, baseline_by
         # path. Read it as a fallback/confirmation so C2 winners do not depend
         # on profiler metadata being refreshed during the result transition.
         try:
-            point_active = bool(point_active or int(rd32(base + 0x44A0) or 0))
+            point_active = rd32(base + 0x44A0) == 1
         except Exception:
-            pass
+            point_active = False
         candidates.append((slot, snap, base, point_active))
 
     # Prefer the actual point fighter when the runtime point flag is available.
     # If the result transition has already cleared that metadata, fall back to
     # the living winner object that is visibly parked in Win Pose.
     point_candidates = [row for row in candidates if row[3]]
-    if point_candidates:
+    if len(point_candidates) == 1:
         candidates = point_candidates
     else:
-        result_candidates = [
-            row for row in candidates
-            if _ko_ctrl_snap_u32(row[1], "attA", row[2], 0x1E8, 0) in KO_SURVIVOR_RESULT_ACTIONS
-        ]
-        if result_candidates:
-            candidates = result_candidates
+        # A unique living win-pose actor is the only acceptable fallback.
+        result_candidates = [row for row in candidates if rd32(row[2]+0x1E8) in KO_SURVIVOR_RESULT_ACTIONS]
+        candidates = result_candidates if not point_candidates and len(result_candidates)==1 else []
 
     for slot, snap, base, _point_active in candidates:
-        action = _ko_ctrl_snap_u32(snap, "attA", base, 0x1E8, 0)
+        from tvcgui.core.constants import SLOTS
+        if not any(n.startswith(winner_team+'-') and rd32(ptr)==base for n,ptr,_team in SLOTS):
+            continue
+        action = rd32(base + 0x1E8)
         if action not in KO_SURVIVOR_RESULT_ACTIONS and action != 1:
             continue
 
@@ -1477,42 +1511,25 @@ def _ko_ctrl_release_survivors(snaps: dict, state: dict, now: float, baseline_by
 
         baseline_entry = (baseline_by_slot or {}).get(slot) if isinstance(baseline_by_slot, dict) else None
 
-        # Once result action 0x2A has already landed, move the survivor back to
-        # the generic idle cluster. Stop touching the action as soon as the game
-        # accepts any ordinary action, so live player input owns it again.
+        # Initialize the learned neutral control state at most once for this
+        # living point object in the result window. Never restore action-cluster
+        # words or a baseline belonging to an older fighter allocation.
+        if base not in KO_V26_NEUTRAL_INITIALIZED:
+            KO_V26_NEUTRAL_INITIALIZED.add(base)
+            if isinstance(baseline_entry,dict) and baseline_entry.get('neutral_base')==base:
+                neutral = _ko_ctrl_apply_neutral_controls(slot,base,snap,baseline_entry)
+                wrote += int(neutral.get('wrote') or 0)
         if action in KO_SURVIVOR_RESULT_ACTIONS:
-            learned = _ko_ctrl_apply_neutral_baseline(
-                slot, base, snap,
-                baseline_entry,
-            )
-            if bool(learned.get("ok")):
-                wrote += int(learned.get("wrote") or 0)
-            else:
-                # Fallback for a fighter that never produced one clean idle
-                # sample before KO. Keep the legacy packet rather than leaving
-                # the character trapped in Win Pose.
-                for off, value in IDLE_RESTORE_PACKET_U32:
-                    if _ko_wd32(base + int(off), int(value) & 0xFFFFFFFF):
-                        wrote += 1
-            released += 1
-            touched.append(slot)
-            if base not in _KO_SURVIVOR_RELEASE_LOGGED:
-                _KO_SURVIVOR_RELEASE_LOGGED.add(base)
-                try:
-                    print(
-                        f"[ko control] survivor release {slot} base=0x{base:08X} action=0x{action:02X}",
-                        flush=True,
-                    )
-                except Exception:
-                    pass
+            idle_writes = _ko_v26_request_idle(base)
+            wrote += idle_writes
+            if rd32(base+0x1E8)==1:
+                released += 1
+                touched.append(slot)
 
-        elif action == 1:
-            # A survivor can already be in idle while its +0x60/+0x64 result
-            # control words still block movement. Restore only the character's
-            # own neutral control values captured before the KO; stop as soon
-            # as the game accepts a non-idle action.
-            neutral = _ko_ctrl_apply_neutral_controls(slot, base, snap, baseline_entry)
-            wrote += int(neutral.get("wrote") or 0)
+        # Clear only the exact native lock/override bits on the verified survivor.
+        # Never clear health, timer, team result or battle director flags.
+        locks = _ko_v25_clear_locks(base)
+        wrote += locks['wrote']
 
         # The result scene can continue updating the compact pad shadow while
         # leaving the interpreter packet neutral. Feed only this living point
@@ -1529,7 +1546,34 @@ def _ko_ctrl_release_survivors(snaps: dict, state: dict, now: float, baseline_by
     }
 
 
+# Verified against STKE08 DOL: 0x800447DC tests +64 bit 0x40;
+# 0x800447E0/E4 sets +60 bit 0x04000000, E8 can return -2.
+# 0x80048D90 tests +64 bit 0x10000 for the result-action override.
+KO_V25_RELEASE_MASKS = ((0x64,0x00010040),(0x60,0x04000000))
+
+def _ko_v25_clear_locks(base):
+    wrote=0; before={}; after={}
+    for off,mask in KO_V25_RELEASE_MASKS:
+        current=rd32(base+off); before[hex(off)]=current
+        if current is not None and current & mask:
+            if _ko_wd32(base+off,current & ~mask): wrote+=1
+        after[hex(off)]=rd32(base+off)
+    return dict(wrote=wrote,before=before,after=after)
+
+def _ko_v25_trace(runtime,o,want,winner,snaps,now,release):
+    if now-getattr(tick_ko_control_auto,'v25_trace_at',-1e9)<.5:return
+    tick_ko_control_auto.v25_trace_at=now
+    from tvcgui.core.constants import SLOTS
+    rows=[]
+    for slot,ptr,team in SLOTS:
+        if winner and team!=winner:continue
+        base=rd32(ptr)
+        if not base or not (0x80000000<=base<0x81800000 or 0x90000000<=base<0x94000000):continue
+        rows.append(dict(slot=slot,base=hex(base),words={hex(off):rd32(base+off) for off in (0x0,0x24,0x28,0x58,0x5c,0x60,0x64,0x68,0x7c,0x1e8,0x1ec,0x1f4,0x1f8,0x200,0x20c,0x214,0x218,0x21c,0x220,0x2118,0x211c,0x44a0,0x44a4,0x458c,0x1380,0x13c8,0x13cc,0x13d0,0x13d4,0x13d8,0x13dc)}))
+    runtime.record('KO_INPUT_TRACE',phase=o.phase,want=want,winner=winner,mode=o.mode,result_bits=o.result_bits,result_bytes=o.result_bytes,timer=o.timer_remaining,release=release,fighters=rows,code={hex(a):rd32(a) for a,_ in KO_CONTROL_FULL_PACKET})
+
 def _ko_ctrl_reset_survivor_release_state() -> None:
+    KO_V26_NEUTRAL_INITIALIZED.clear()
     _KO_SURVIVOR_RELEASE_LAST.clear()
     _KO_SURVIVOR_RELEASE_LOGGED.clear()
     _KO_SURVIVOR_INPUT_PREV.clear()
@@ -1662,118 +1706,86 @@ def ko_ctrl_team_ko_state(snaps: dict) -> dict:
 
 
 def maintain_ko_survivor_control(enabled: bool, snaps: dict, now: float, baseline_by_slot: dict | None = None) -> dict:
-    """Keep the living point fighter in the native action resolver after KO.
+    """Compatibility API. Automatic KO Control is instruction-only again."""
+    _ko_ctrl_reset_survivor_release_state()
+    return {"active": False, "released": 0, "wrote": 0, "slots": []}
 
-    The DOL packet preserves the controller and resolver paths. This live helper
-    handles the one remaining object-state problem: the survivor may already be
-    carrying result flags or Win Pose action 42. It touches only the living
-    winning fighter object and never revives the loser or rewinds scene globals.
 
-    A short winner latch survives losing-team pointer unload during the result
-    transition. It clears as soon as both teams are live again.
+def _ko_v27_roster():
+    """Early trigger only when all four native slots are readable and stable.
+    Aliases count once. Missing slots never establish team elimination.
     """
-    now_f = float(now)
-    if not enabled:
-        _ko_ctrl_reset_survivor_release_state()
-        maintain_ko_survivor_control.winner_team = ""
-        maintain_ko_survivor_control.until = 0.0
-        return {"active": False, "released": 0, "wrote": 0, "slots": []}
+    from tvcgui.core.constants import SLOTS
+    rows={"P1":{},"P2":{}}; counts={"P1":0,"P2":0}; pointers=[]
+    for name,ptr,team in SLOTS:
+        base=rd32(ptr)
+        if team not in rows or not base or not (0x80000000<=base<=0x817fffd0 or 0x90000000<=base<=0x93ffffd0):return None
+        hp,maximum=rd32(base+0x28),rd32(base+0x24)
+        if hp is None or maximum is None or not 0<=hp<=maximum<=80000 or maximum==0:return None
+        rows[team][base]=hp;counts[team]+=1;pointers.append((ptr,base))
+    if counts!={"P1":2,"P2":2} or set(rows["P1"]) & set(rows["P2"]):return None
+    if any(rd32(ptr)!=base for ptr,base in pointers):return None
+    if any(rd32(base+0x28)!=hp for team in rows.values() for base,hp in team.items()):return None
+    return rows
 
-    state = ko_ctrl_team_ko_state(snaps)
-    winner_team = str(getattr(maintain_ko_survivor_control, "winner_team", "") or "")
-    until = float(getattr(maintain_ko_survivor_control, "until", 0.0) or 0.0)
+def _ko_v27_early_winner(rows):
+    if not rows:return None
+    p1=all(h==0 for h in rows['P1'].values());p2=all(h==0 for h in rows['P2'].values())
+    return 'P2' if p1 and not p2 else 'P1' if p2 and not p1 else None
 
-    current_winner = ""
-    if bool(state.get("p1_dead")) and not bool(state.get("p2_dead")):
-        current_winner = "P2"
-    elif bool(state.get("p2_dead")) and not bool(state.get("p1_dead")):
-        current_winner = "P1"
-
-    if current_winner:
-        winner_team = current_winner
-        until = max(until, now_f + KO_SURVIVOR_FULL_LATCH_SEC)
-        maintain_ko_survivor_control.winner_team = winner_team
-        maintain_ko_survivor_control.until = until
-
-    both_live = bool(state.get("both_loaded") and not state.get("any_team_dead"))
-    if both_live:
-        _ko_ctrl_reset_survivor_release_state()
-        maintain_ko_survivor_control.winner_team = ""
-        maintain_ko_survivor_control.until = 0.0
-        return {"active": False, "released": 0, "wrote": 0, "slots": [], "state": state}
-
-    if not current_winner and winner_team and now_f < until:
-        # Reconstruct only the dead-side identity. The live fighter objects still
-        # come from the current snapshots, so no stale fighter pointer is reused.
-        state = dict(state or {})
-        state["p1_dead"] = winner_team == "P2"
-        state["p2_dead"] = winner_team == "P1"
-        state["any_team_dead"] = True
-        state["latched_winner"] = winner_team
-
-    if not bool(state.get("any_team_dead")):
-        return {"active": False, "released": 0, "wrote": 0, "slots": [], "state": state}
-
-    result = _ko_ctrl_release_survivors(snaps, state, now_f, baseline_by_slot=baseline_by_slot)
-    result = dict(result or {})
-    result["active"] = True
-    result["state"] = state
-    return result
-
+def _ko_v27_policy(enabled,phase,rows,native_winner):
+    if not enabled:return 'off',None
+    if phase==4:
+        winner=_ko_v27_early_winner(rows)
+        return ('full',winner) if winner else ('safe',None)
+    if phase in (9,10,11,12) and native_winner in ('P1','P2'):
+        return 'full',native_winner
+    # SAFE is prearmed before combat, including menus and loading, as in reference.
+    if phase in (None,0xffffffff,0,1,2,3,9,10,11,12):return 'safe',None
+    return 'off',None
 
 def tick_ko_control_auto(enabled: bool, live_active: bool, snaps: dict, now: float, last_apply: float, *, verify: bool = False, baseline_by_slot: dict | None = None) -> tuple[bool, float, dict | None, dict]:
-    """Run the V41 SAFE/FULL timing and release a trapped winning fighter."""
-    state = ko_ctrl_team_ko_state(snaps)
-    result = None
-    now = float(now)
-    last_apply = float(last_apply or 0.0)
-
-    full_until = float(getattr(tick_ko_control_auto, "full_until", 0.0) or 0.0)
-    safe_last = float(getattr(tick_ko_control_auto, "safe_last", 0.0) or 0.0)
-
-    if not enabled:
-        maintain_ko_survivor_control(False, snaps, now, baseline_by_slot)
-        tick_ko_control_auto.full_until = 0.0
-        tick_ko_control_auto.safe_last = 0.0
-        if live_active or (now - safe_last) > 0.01:
-            result = apply_ko_control_auto_mode("off", verify=verify)
-        return False, now, result, state
-
-    both_live = bool(state.get("both_loaded") and not state.get("any_team_dead"))
-    full_ko_now = bool(state.get("both_loaded") and state.get("any_team_dead"))
-
-    if full_ko_now:
-        full_until = max(full_until, now + 10.0)
-        tick_ko_control_auto.full_until = full_until
-
-    if both_live:
-        full_until = 0.0
-        tick_ko_control_auto.full_until = 0.0
-        want = "safe"
-        want_full = False
-    elif full_ko_now or (now < full_until):
-        want = "full"
-        want_full = True
-    else:
-        want = "safe"
-        want_full = False
-
-    interval = 0.75 if want == "full" else 1.50
-    if (want_full != bool(live_active)) or ((now - last_apply) > interval):
-        result = apply_ko_control_auto_mode(want, verify=verify)
-        live_active = bool(want_full and result.get("ok", False))
-        last_apply = now
-        if want == "safe" and result.get("ok", False):
-            tick_ko_control_auto.safe_last = now
-
-    state = dict(state or {})
-    state["auto_mode"] = want
-    state["full_until"] = full_until
-    state["apply_ok"] = bool(result.get("ok", True)) if isinstance(result, dict) else True
-    state["survivor_release"] = maintain_ko_survivor_control(
-        bool(want_full and live_active), snaps, now, baseline_by_slot
-    )
-    return bool(live_active), float(last_apply or 0.0), result, state
+    """Reference KO instruction mechanism, native lifecycle restoration, no fighter writes."""
+    from tvcgui.runtime import state_service as runtime
+    now=float(now);last_apply=float(last_apply or 0);state=ko_ctrl_team_ko_state(snaps)
+    runtime.sample();u,o=runtime.snapshot()
+    # Direct game verification is required even if a cached shared sample exists.
+    if o is None or o.status in ('disconnected','game_id_unverified') or rbytes(0x80000000,6)!=b'STKE08':
+        tick_ko_control_auto.v2_mode='restore_pending'
+        return False,now,None,dict(state,auto_mode='off',apply_ok=False)
+    director=rd32(KO_NATIVE_BATTLE_STATE_PTR)
+    phase=read_ko_native_battle_state() if director else None
+    rows=_ko_v27_roster() if enabled and phase==4 else None
+    winner=None
+    if director and phase in (9,10,11,12):
+        # Prefer the existing shared native result interpretation. Never use
+        # fighter health to decide scoring; early KO control is separate.
+        if o.status=='sampled' and o.director==director and o.phase==phase:
+            winner=runtime.native_result(o)
+        # Confirm direct result data when shared sampling straddles the boundary.
+        words=tuple(rd32(director+i) for i in (0,0x10,0x14,0x20))
+        bits,p1,p2,flags=words
+        if None not in words and bits&0x100 and bits&7==4 and tuple(rd32(director+i) for i in (0,0x10,0x14,0x20))==words:
+            direct='P1' if p1>0 and p2==0 and flags>>16==0x100 else 'P2' if p2>0 and p1==0 and flags>>16==1 else None
+            winner=direct if winner in (None,direct) else None
+        else:winner=None
+        initial,remaining=rd32(director+0x38),rd32(director+0x3c)
+        if initial is not None and 0<initial<0x80000000 and remaining==0:winner=None
+    if director is None or (director and phase is None) or rd32(KO_NATIVE_BATTLE_STATE_PTR)!=director or (director and read_ko_native_battle_state()!=phase):
+        want,winner='off',None
+    else:want,winner=_ko_v27_policy(enabled,phase,rows,winner)
+    previous=getattr(tick_ko_control_auto,'v2_mode',None)
+    interval=.75 if want=='full' else 1.5
+    result=None
+    if want!=previous or (want in ('safe','full') and now-last_apply>interval):
+        result=apply_ko_control_auto_mode(want,verify=True);last_apply=now
+        tick_ko_control_auto.v2_mode=want if result.get('ok') else 'restore_pending'
+        runtime.record('KO_REFERENCE_PATCH',mode=want,previous=previous,phase=phase,winner=winner,early_team_ko=phase==4 and want=='full',ok=bool(result.get('ok')),failed=result.get('failed'),wrote=result.get('wrote'),total=result.get('total'))
+    active=want=='full' and getattr(tick_ko_control_auto,'v2_mode',None)=='full'
+    release={'active':active,'wrote':0,'released':0,'slots':[],'mechanism':'reference_instruction_only'}
+    if phase in (9,10,11,12) or active:
+        _ko_v25_trace(runtime,o,want,winner,snaps,now,release)
+    return active,last_apply,result,dict(state,auto_mode=want,apply_ok=getattr(tick_ko_control_auto,'v2_mode',None)==want,survivor_release=release,native_battle_state=phase)
 
 
 def ko_dol_status_text(result: dict) -> str:

@@ -1,6 +1,9 @@
 """Native HUD client. Existing HUD editor owns scoring; worker owns text writes."""
+from collections import deque
 import atexit
 import math
+import re
+from functools import lru_cache
 import struct
 import copy
 import json
@@ -9,6 +12,7 @@ import time
 from pathlib import Path
 from tvcgui.core.paths import user_data_path
 from . import installer as native
+from . import fonts, quotes
 from .notifications import Notifications, OPTIONS, SAMPLES
 
 DEFAULT_LAYOUT = {'p1': [-225, 85, 20, 'FFFFFF', 2.0, 'right'],
@@ -16,14 +20,55 @@ DEFAULT_LAYOUT = {'p1': [-225, 85, 20, 'FFFFFF', 2.0, 'right'],
                   'winner': [25, 10, 24, 'FFFFFF', 2.0, 'center'],
                   'score': [25, 10, 24, 'FFFFFF', 2.0, 'center'],
                   'music': [-300, -340, 20, 'FFFFFF', 1.5, 'left']}
+DEFAULT_LAYOUT['quote'] = [25, -225, 16, 'FFFFFF', 1.5, 'center']
 DEFAULT_LAYOUT.update({k: [25, -180, 20, 'FFFFFF', 1.5, 'center'] for k in OPTIONS})
 PATH = Path(user_data_path('native_tournament.json'))
-DEFAULT = dict(notifications={}, broadcast_text="", branding_text="", music_popup=False, enabled=False, names=['',''], target=3, preserve=False, queue=[], rotation='winner', double_ko=0, requeue=True, rainbow=False, layout=DEFAULT_LAYOUT, animation="slide", duration=300, autofit=True, layout_version=2)
+NAME_DEFAULT = dict( text_visible=True, music_note=True, music_prefix='', music_upper=False, music_seconds=4.0, set_title='', wording={}, visibility='tournament', prefix='', suffix='', opacity=100, animation='inherit')
+DEFAULT = dict(quotes=copy.deepcopy(quotes.DEFAULT), font=fonts.DEFAULT_FONT, score_display="named", casual_score=False, winner_visible=True, templates={}, text_visible=True, music_note=True, music_prefix='', music_upper=False, music_seconds=4.0, set_title='', wording={}, name_options=[copy.deepcopy(NAME_DEFAULT) for _ in range(2)], link_names=False, notifications={}, broadcast_text="", branding_text="", music_popup=False, enabled=False, names=['',''], target=3, preserve=False, queue=[], rotation='winner', double_ko=0, requeue=True, rainbow=False, layout=DEFAULT_LAYOUT, animation="slide", duration=300, autofit=True, layout_version=2)
 SESSION_KEYS = frozenset({"enabled", "names", "queue"})
 lock = threading.RLock()
 config = copy.deepcopy(DEFAULT)
 status = 'Disabled'
+# Bounded, in-memory diagnostics. No emulator reads or disk writes.
+_diag_errors = deque(maxlen=16)
+_diag = {'ticks': 0, 'tick_ms': 0.0, 'tick_max_ms': 0.0,
+         'renderer_updates': 0, 'renderer_ms': 0.0, 'renderer_max_ms': 0.0}
+
+def record_error(source, exc):
+    message = f'{source}: {type(exc).__name__}: {exc}'[:500]
+    if not _diag_errors or _diag_errors[-1][1] != message:
+        _diag_errors.append((time.strftime('%H:%M:%S'), message))
+
+def diagnostics():
+    return dict(_diag, status=status, worker_alive=bool(_thread and _thread.is_alive()),
+                errors=list(_diag_errors.copy()))
+
+def renderer_probe():
+    """Read-only snapshot, requested explicitly from Diagnostics."""
+    try:
+        if native.read(0x80000000,6)!=b'STKE08':
+            return 'Game: not attached to STKE08'
+        mark=native.read(native.MARK,8)
+        hooks=' / '.join(f'{native.u(slot):08X}' for slot in (0x803bb3a4,0x803bb3a8))
+        lines=[f'Marker: {mark.hex()} | hooks: {hooks}']
+        if mark in (b'TVCCNT12',b'TVCCNT13'):
+            lines.append(f'Init state: {native.u(native.MARK+24)} | phase: {native.u(native.MARK+68)} | enabled: {native.u(native.MARK+480)}')
+            lines.append(f'Draw attempts: {native.u(native.MARK+468)} | returns: {native.u(native.MARK+472)} | pane: {native.u(native.MARK+476):08X}')
+            offset,count=(0xde4,8) if mark==b'TVCCNT13' else (840,3)
+            lines.append('Active slot flags: '+', '.join(str(native.u(native.MARK+offset+i*160)) for i in range(count)))
+        else:
+            lines.append(f'Base scratch zero: {not any(native.read(native.BASE,len(native.PAYLOAD)))} | expanded scratch zero: {not any(native.read(native.MARK+0xde4,1280))}')
+        with lock:
+            job=_pending
+            lines.append(f'Quote tracker: {_quote_tracker.reason} | pending KO: {bool(_quote_tracker.pending)} | menu seen: {_quote_tracker.menu_seen} | quote active: {bool(_quote_text)}')
+            lines.append(f'Pending: {"none" if job is None else "hidden" if job is False else str(sum(bool(r[0]) for r in job))+" nonempty rows"} | preview: {bool(_preview)}')
+        return '\n'.join(lines)
+    except Exception as exc:
+        return f'Read-only probe: {type(exc).__name__}: {exc}'
+
+
 _pending = None
+_pending_font = fonts.DEFAULT_FONT
 _preview = None
 _replay = 0
 
@@ -37,6 +82,8 @@ _thread = None
 _last = None
 _result = None
 _armed = False
+_casual = False
+_reset_requested = False
 _saved_holds = None
 _applied = None
 try:
@@ -46,30 +93,97 @@ try:
 except (OSError, ValueError):
     pass
 
+if not isinstance(config.get('templates'), dict): config['templates'] = {}
+
+config['name_options'] = [dict(NAME_DEFAULT, **(config['name_options'][i] if isinstance(config['name_options'], list) and len(config['name_options']) > i and isinstance(config['name_options'][i], dict) else {})) for i in range(2)]
+
 for key, value in DEFAULT_LAYOUT.items(): config['layout'].setdefault(key, copy.deepcopy(value))
 
 # Migrate only untouched old defaults; preserve user edits.
-for key, old in {'music':[-300,-220,20,'FFFFFF',1.5,'left'], 'p1':[-235,95,20,'FFFFFF',2.0,'right'], 'p2':[235,95,20,'FFFFFF',2.0,'left'], 'winner':[0,125,24,'FFFFFF',2.0,'center'], 'score':[0,20,24,'FFFFFF',2.0,'center']}.items():
+for key, old in {'quote':[25,-205,18,'FFFFFF',1.5,'center'], 'music':[-300,-220,20,'FFFFFF',1.5,'left'], 'p1':[-235,95,20,'FFFFFF',2.0,'right'], 'p2':[235,95,20,'FFFFFF',2.0,'left'], 'winner':[0,125,24,'FFFFFF',2.0,'center'], 'score':[0,20,24,'FFFFFF',2.0,'center']}.items():
     if config['layout'].get(key)==old: config['layout'][key]=copy.deepcopy(DEFAULT_LAYOUT[key])
-_font=(Path(__file__).parent/'tvc_font_v10.bin').read_bytes()
-_glyph={chr(i):struct.unpack_from('>H',_font,0xe1c8+2*(i-39))[0] for i in range(39,123)}
-_glyph.update({chr(c):g for c,g in (struct.unpack_from('>HH',_font,0xe286+4*i) for i in range(24))})
-def width(text,size):
-    return sum(_font[0xe070+3*_glyph.get(ch,_glyph['?'])+2] for ch in text)*size/29
+config['font']=fonts.resolve(config.get('font'))
+
+def width(text,size,font_key=None):
+    return fonts.width(text,size,font_key or config['font'])
+
+# One short-lived writer, only when persistent preferences change.
+_save_event = threading.Event()
+_save_thread = None
+_save_generation = 0
+_save_written = 0
+
+def _save_worker():
+    global _save_written, _save_thread
+    while True:
+        _save_event.clear()
+        _save_event.wait(.35)
+        with lock:
+            generation = _save_generation
+            data = copy.deepcopy({k: v for k, v in config.items() if k not in SESSION_KEYS})
+        try:
+            PATH.parent.mkdir(parents=True, exist_ok=True)
+            tmp = PATH.with_suffix('.tmp')
+            tmp.write_text(json.dumps(data, indent=2), encoding='utf8')
+            tmp.replace(PATH)
+        except Exception as exc:
+            record_error('preferences save', exc)
+            with lock:
+                if generation == _save_generation:
+                    _save_thread = None
+                    return
+            continue
+        with lock:
+            _save_written = generation
+            if generation == _save_generation:
+                _save_thread = None
+                return
 
 def save():
-    PATH.parent.mkdir(parents=True, exist_ok=True)
-    tmp = PATH.with_suffix('.tmp')
-    tmp.write_text(json.dumps({k: v for k, v in config.items() if k not in SESSION_KEYS}, indent=2), encoding='utf8')
-    tmp.replace(PATH)
+    global _save_thread, _save_generation
+    with lock:
+        _save_generation += 1
+        _save_event.set()
+        if _save_thread is None:
+            _save_thread = threading.Thread(target=_save_worker, name='Native preferences', daemon=True)
+            _save_thread.start()
+
+def _flush_preferences():
+    with lock:
+        worker = _save_thread
+    if worker is not None:
+        worker.join(2)
+
+atexit.register(_flush_preferences)
 
 def snapshot():
     with lock: return copy.deepcopy(config), status
 
 def configure(values):
     global _applied
+    if 'font' in values:
+        values=dict(values, font=fonts.resolve(values['font']))
     with lock:
-        config.update(copy.deepcopy(values)); save()
+        changed = {k: v for k, v in values.items() if config.get(k) != v}
+        if not changed: return
+        config.update(copy.deepcopy(changed))
+        if any(k not in SESSION_KEYS for k in changed): save()
+
+def reset_score():
+    global _reset_requested
+    with lock: _reset_requested = True
+
+def score_enabled(c):
+    return c.get('score_display') != 'hidden' and (c.get('casual_score', False) or (c['enabled'] and c['preserve']))
+
+def commit_name(index, expected, value):
+    """Compare and update one session-only name under the controller lock."""
+    with lock:
+        if config['names'][index] != expected:
+            return False
+        config['names'][index] = value[:256]
+        return True
+
 
 def rotate(winner):
     names, q, rule = list(config['names']), config['queue'], config['rotation']
@@ -80,37 +194,153 @@ def rotate(winner):
         out = 1-i if rule == 'winner' else i
         config['names'][out] = q.pop(0)
         if names[out] and config['requeue']: q.append(names[out])
-    save()
 
-def rows(c, counts, winner, now, preview=None, music="", notice=None):
+def visible_names(c):
+    return [n if n and (o['visibility']=='always' or (o['visibility']=='tournament' and c['enabled'])) else '' for n,o in zip(c['names'],c['name_options'])]
+
+MESSAGE_DEFAULTS = {
+    'winner': '{player} wins the set!', 'point': '{player} MATCH POINT',
+    'double': 'DOUBLE MATCH POINT', 'streak': '{player}: {streak} SET WIN STREAK!',
+    'next': 'Next: {p1} vs {p2}', 'music': '{note}{prefix}{song}',
+    'stage': '{stage}', 'score': '{title_prefix}{p1} {score} {p2}',
+    'branding': '{text}', 'broadcast': '{text}',
+}
+MESSAGE_FIELDS = {
+    'winner': 'player winner loser p1 p2 score ft title',
+    'point': 'player p1 p2 score ft title', 'double': 'p1 p2 score ft title',
+    'streak': 'player winner loser streak p1 p2 score ft title',
+    'next': 'next p1 p2 ft title', 'music': 'note prefix song', 'stage': 'stage',
+    'score': 'title_prefix title p1 p2 score ft',
+    'branding': 'text title p1 p2 ft', 'broadcast': 'text title p1 p2 ft',
+}
+def message_template(c, key):
+    custom = c.get('templates', {})
+    if isinstance(custom, dict) and isinstance(custom.get(key), str): return custom[key]
+    old = c.get('wording', {}).get(key)
+    if old:
+        return {'winner':'{player} '+old, 'point':'{player} '+old,
+                'double':old, 'next':old+' {p1} vs {p2}'}.get(key, MESSAGE_DEFAULTS[key])
+    return MESSAGE_DEFAULTS[key]
+
+@lru_cache(maxsize=128)
+def _expand(template, values):
+    mapping = dict(values)
+    return re.sub(r'\{([a-z_][a-z_0-9]*)\}', lambda m: mapping.get(m[1], m[0]), template)
+
+def message(c, key, counts=(0,0), **values):
+    p1,p2 = [n.strip() or f'Player {i+1}' for i,n in enumerate(c['names'])]
+    context = dict(p1=p1,p2=p2,score=f'{counts[0]} - {counts[1]}',ft=str(c['target']),
+                   title=c['set_title'],title_prefix=c['set_title']+' | ' if c['set_title'] else '')
+    context.update(values)
+    return _expand(message_template(c,key), tuple((k,str(context.get(k,''))) for k in MESSAGE_FIELDS[key].split()))
+
+def render_winner(c, counts, winner):
+    i = 0 if winner == 'P1' else 1
+    names = [n or f'Player {j+1}' for j,n in enumerate(c['names'])]
+    return message(c,'winner',counts,player=names[i],winner=names[i],loser=names[1-i])
+
+def render_score(c, counts):
+    if c.get('score_display') == 'numeric':
+        return f'{counts[0]} - {counts[1]}'
+    return message(c,'score',counts)
+
+def _base_rows(c, counts, winner, now, preview=None, music="", notice=None):
+    if not c['text_visible'] and not preview:
+        return [('',0,0,20,b'\xff'*4,0)]*3
+    measure=lambda text,size: width(text,size,c.get('font',fonts.DEFAULT_FONT))
     names = c['names']; label = [names[i] or f'Player {i+1}' for i in range(2)]
-    message = (label[0 if winner=='P1' else 1]+' wins the set!') if winner in ('P1','P2') else ''
+    message = render_winner(c, counts, winner) if c['enabled'] and winner in ('P1','P2') and c.get('winner_visible', True) else ''
     def row(key, text):
         x,y,size,hexcolor,outline,align = c['layout'][key]
-        text = ''.join(ch if 32 <= ord(ch) <= 126 else '?' for ch in text)
+        opacity=255
+        if key in ('p1','p2'):
+            i=int(key[-1])-1; opt=c['name_options'][i]
+            if i==1 and c['link_names']:
+                _,_,size,hexcolor,outline,_=c['layout']['p1']
+                opacity=round(255*c['name_options'][0]['opacity']/100)
+            else: opacity=round(255*opt['opacity']/100)
+            if text: text=opt['prefix']+text+opt['suffix']
+        text = ''.join(ch if 32 <= ord(ch) <= 126 or ch == '♪' else '?' for ch in text)
         limit=150 if key in ('p1','p2') else 480
-        if c['autofit'] and width(text,size)>limit: size=max(8,size*limit/width(text,size))
-        if len(text)>63 or (c['autofit'] and width(text,size)>limit):
+        if c['autofit'] and measure(text,size)>limit: size=max(8,size*limit/measure(text,size))
+        if len(text)>63 or (c['autofit'] and measure(text,size)>limit):
             text=text[:60]
-            while text and c['autofit'] and width(text+'...',size)>limit: text=text[:-1]
+            while text and c['autofit'] and measure(text+'...',size)>limit: text=text[:-1]
             text+='...'
-        x -= width(text,size)*({'right':1,'center':.5}.get(align,0))
+        x -= measure(text,size)*({'right':1,'center':.5}.get(align,0))
         rgb = bytes.fromhex(hexcolor)
         if text and c['rainbow'] and key=='winner': rgb=bytes(int(base + amp * math.sin(2 * math.pi * (now * .35 + offset))) for base, amp, offset in ((190,55,0),(185,55,.33),(220,35,.66)))
-        return text,x,y,size,rgb+b'\xff',outline
+        return text,x,y,size,rgb+bytes([max(0,min(255,opacity))]),outline
     extra = row(*notice) if notice else row('music',music)
     if preview:
         key, custom = preview
         if key in OPTIONS: return [row('p1',names[0]),row('p2',names[1]),row(key,custom or SAMPLES[key])]
-        if key == 'music': return [row('p1',names[0]),row('p2',names[1]),row('music',custom or 'Neon Skyline')]
-        samples = {'p1': label[0], 'p2': label[1], 'score': f'{label[0]} 2 - 1 {label[1]}', 'winner': label[0]+' wins the set!'}
+        if key == 'music': return [row('p1',names[0]),row('p2',names[1]),row('music',custom or format_music(c, 'Neon Skyline'))]
+        # During a real set, never substitute a fabricated score or winner.
+        # Preview only the selected name; retain the live third slot.
+        if c['enabled'] or score_enabled(c):
+            shown = visible_names(c)
+            if key in ('p1', 'p2'):
+                i = int(key[-1])-1
+                shown[i] = custom or label[i]
+            live_score = (row('winner', message) if message else
+                          row('score', render_score(c, counts)) if score_enabled(c) else extra)
+            return [row('p1', shown[0]), row('p2', shown[1]), live_score]
+        samples = {'p1': label[0], 'p2': label[1], 'score': render_score(c,counts), 'winner': render_winner(c,(3,1),'P1')}
         if custom: samples[key] = custom
         return [row('p1',samples['p1']), row('p2',samples['p2']), row(key if key in ('score','winner') else 'score', samples[key if key in ('score','winner') else 'score'])]
-    if not c['enabled']:
-        return [row('p1',''),row('p2',''),extra]
-    if c['preserve']:
-        return [row('winner' if message else 'score',message or f'{label[0]} {counts[0]} - {counts[1]} {label[1]}'),extra,row('p2','')]
-    return [row('p1',names[0]),row('p2',names[1]),row('winner',message) if message else extra]
+    shown=visible_names(c)
+    if score_enabled(c):
+        # Three slots: separate set score has priority; names can occupy the
+        # remaining slots when no transient notification needs one.
+        score=row('winner' if message else 'score',message or render_score(c,counts))
+        return [row('p1',shown[0]),row('p2',shown[1]),score,extra]
+    return [row('p1',shown[0]),row('p2',shown[1]),row('winner',message) if message else extra,extra if message else row('music','')]
+
+_quote_tracker = quotes.Tracker()
+_quote_text = ''
+EMPTY = ('',0,0,20,b'\xff'*4,0)
+
+def quote_rows(c,text):
+    if not text: return [EMPTY]*4
+    x,y,size,color,outline,align=c['layout']['quote']
+    size=max(8,min(40,float(size)))
+    text=quotes.clean(text)
+    measure=lambda t:width(t,size,c['font'])
+    lines=[]; line=''
+    for word in text.split():
+        # Split long unbroken tokens, respecting native UTF-16 capacity.
+        while len(word)>63 or measure(word)>480:
+            n=min(63,len(word))
+            while n>1 and measure(word[:n])>480: n-=1
+            if line: lines.append(line); line=''
+            lines.append(word[:n]); word=word[n:]
+        trial=(line+' '+word).strip()
+        if line and (len(trial)>63 or measure(trial)>480): lines.append(line); line=word
+        else: line=trial
+    if line: lines.append(line)
+    if len(lines)>4:
+        lines=lines[:4]; lines[-1]=lines[-1][:60]
+        while lines[-1] and measure(lines[-1]+'...')>480: lines[-1]=lines[-1][:-1]
+        lines[-1]+='...'
+    return [(t,x-measure(t)*{'center':.5,'right':1}.get(align,0),y-i*size*1.25,size,bytes.fromhex(color)+b'\xff',outline) for i,t in enumerate(lines)]+[EMPTY]*(4-len(lines))
+
+def rows(c,counts,winner,now,preview=None,music='',notice=None):
+    quote_preview=preview and preview[0]=='quote'
+    base=_base_rows(c,counts,winner,now,None if quote_preview else preview,music,notice)
+    base=(base+[EMPTY]*4)[:4]
+    text=(preview[1] or quotes.SAMPLE) if quote_preview else _quote_text if c['text_visible'] and c['quotes'].get('enabled') else ''
+    return base+quote_rows(c,text)
+
+def observe_quote(snaps,active,now):
+    global _quote_text
+    with lock:
+        if not config['quotes'].get('enabled') or not active:
+            _quote_tracker.clear(); _quote_text=''; return
+        from tvcgui.platform import dolphin
+        from tvcgui.features.audio.music_player import _read_director
+        ptr,phase=_read_director(dolphin)
+        _quote_text=_quote_tracker.tick(config,snaps,active,phase,ptr,now)
 
 _stop=threading.Event()
 
@@ -148,22 +378,32 @@ atexit.register(shutdown)
 def _worker():
     global status, _last
     seen_replay = 0
+    installed_font = None
     while not _stop.is_set():
-        with lock: job, replay, preview = _pending, _replay, _preview
+        with lock: job, replay, preview, font_key = _pending, _replay, _preview, _pending_font
         if job is None: time.sleep(.1); continue
         try:
             if native.read(0x80000000,6)!=b'STKE08': raise RuntimeError('Waiting for TvC')
             if not native.owned(): _last=None
             if job is False:
-                if native.owned() and native.u(native.MARK+480):
-                    if _last: transition(_last,False)
+                if native.owned():
+                    if _last and native.u(native.MARK+480): transition(_last,False)
                     native.unload()
+                installed_font=None
                 _last=None; status='Hidden'; time.sleep(.2); continue
-            if _last is None or not native.owned():
-                native.ensure_installed(); _last=None
+            if _last is None or not native.owned() or installed_font != font_key:
+                native.ensure_installed(font_key); _last=None; installed_font=font_key
             if job != _last or replay != seen_replay or not native.u(native.MARK+480):
+                started = time.monotonic()
                 changed = _last is None
-                if (replay != seen_replay or (changed and not preview)) and config['animation']!='none':
+                # Capture-mode quotes must reach full opacity before the game
+                # freezes the battle framebuffer. Avoid queued entrance fades.
+                capture_quote = (not preview
+                                 and any(r[0] for r in job[4:])
+                                 and (_last is None or job[4:] != _last[4:]))
+                if capture_quote:
+                    native.update(job, previous=_last)
+                elif (replay != seen_replay or (changed and not preview)) and config['animation']!='none':
                     if _last: transition(_last,False)
                     native.update(animated(job,0,config['animation']), previous=None)
                     transition(job)
@@ -177,14 +417,22 @@ def _worker():
                         if incoming: transition(job,True,incoming)
                     else: native.update(job, previous=_last)
                 _last=job; seen_replay=replay
-            status='Native HUD active'
+                elapsed = (time.monotonic()-started)*1000
+                _diag['renderer_updates'] += 1
+                _diag['renderer_ms'] = elapsed
+                _diag['renderer_max_ms'] = max(_diag['renderer_max_ms'], elapsed)
+            status='Native HUD active | '+fonts.PRESETS.get(font_key,'Custom font')
         except Exception as exc:
-            status=str(exc); _last=None; time.sleep(1)
+            status=str(exc); record_error('renderer', exc); _last=None; _stop.wait(1)
         time.sleep(.15)
 
 _music_key = None
 _music_until = 0.0
 _music_text = ''
+
+def format_music(c, title):
+    title = title.upper() if c['music_upper'] else title
+    return message(c,'music',note='♪ ' if c['music_note'] else '',prefix=c['music_prefix']+' ' if c['music_prefix'] else '',song=title)
 
 def music_message(active, now):
     global _music_key, _music_until, _music_text
@@ -200,8 +448,8 @@ def music_message(active, now):
         return ''
     if identity != _music_key:
         _music_key = identity
-        _music_text = Path(identity[1]).stem
-        _music_until = now + 4.0 + (0 if config['animation']=='none' else config['duration']/1000)
+        _music_text = format_music(config, Path(identity[1]).stem)
+        _music_until = now + config['music_seconds'] + (0 if config['animation']=='none' else config['duration']/1000)
     return _music_text if now < _music_until else ''
 
 _notices = Notifications()
@@ -229,25 +477,38 @@ def stage_intro(active, now):
     identity = (ptr, stage)
     if identity != _stage_identity:
         _stage_identity = identity
-        _notices.post('stage', STAGE_NAMES[stage].upper(), now, 15, 5)
+        _notices.post('stage', message(config,'stage',stage=STAGE_NAMES[stage].upper()), now, 15, 5)
 
 def broadcast():
     with lock:
         if config['notifications'].get('broadcast'):
-            _notices.post('broadcast',config['broadcast_text'],time.monotonic(),40)
+            _notices.post('broadcast',message(config,'broadcast',text=config['broadcast_text']),time.monotonic(),40)
 
 def notice_for(c, now, music):
     enabled={k for k,v in c['notifications'].items() if v}
     if music: return ('music',music)
     chosen=_notices.choose(now,enabled)
     if chosen: return chosen
-    if 'branding' in enabled and c['branding_text']: return ('branding',c['branding_text'])
+    if 'branding' in enabled and c['branding_text']: return ('branding',message(c,'branding',text=c['branding_text']))
     return None
 
 def tick(editor, *, active, unsafe=False):
-    global _pending,_thread,_result,_armed,_saved_holds,_applied,_point,_streak_name,_streak_count
+    started = time.monotonic()
+    try:
+        _tick(editor, active=active, unsafe=unsafe)
+    except Exception as exc:
+        record_error('tournament tick', exc)
+        raise
+    finally:
+        elapsed = (time.monotonic()-started)*1000
+        _diag['ticks'] += 1
+        _diag['tick_ms'] = elapsed
+        _diag['tick_max_ms'] = max(_diag['tick_max_ms'], elapsed)
+
+def _tick(editor, *, active, unsafe=False):
+    global _pending,_pending_font,_thread,_result,_armed,_saved_holds,_applied,_point,_streak_name,_streak_count,_casual,_reset_requested
     with lock:
-        c=config; state=editor.get_hud_editor_runtime_state()
+        c=config; _pending_font=c['font']; state=editor.get_hud_editor_runtime_state()
         now=time.monotonic(); music=music_message(active and not unsafe,now)
         if unsafe or not active:
             _notices.clear(); _point=None
@@ -259,40 +520,52 @@ def tick(editor, *, active, unsafe=False):
                 if _saved_holds is not None:
                     for p, hold in _saved_holds.items(): editor._runtime_hold(p).update(hold)
                 editor.set_first_to_target(None); _armed=False; _applied=None
-            if (_preview or notice) and active and not unsafe:
-                _pending=rows(c,(0,0),None,now,_preview,music,notice)
-                if _thread is None:
+                _casual=False
+            if active and not unsafe:
+                if score_enabled(c) and not _casual:
+                    editor.set_casual_score(); _casual=True
+                if _reset_requested:
+                    if _casual: editor.set_casual_score()
+                    _reset_requested=False
+                state=editor.get_hud_editor_runtime_state()
+            counts=tuple(state['first_to_counts'][p] for p in ('P1','P2'))
+            if (_preview or (c['text_visible'] and (notice or music or _quote_text or any(visible_names(c)) or score_enabled(c)))) and active and not unsafe:
+                _pending=rows(c,counts,None,now,_preview,music,notice)
+                if _thread is None or not _thread.is_alive():
                     _thread=threading.Thread(target=_worker,daemon=True,name='Native tournament HUD'); _thread.start()
             elif _thread: _pending=False
             return
-        if unsafe or not active:
+        if (unsafe or not active) and not _armed:
             if _thread: _pending=False
             return
         signature=(int(c['target']),bool(c['preserve']))
         if not _armed:
             if not _armed: _saved_holds={p:dict(editor._runtime_hold(p)) for p in ('P1','P2')}
-            editor.set_first_to_target(signature[0]); _armed=True; _applied=signature; _result=None
+            editor.set_first_to_target(signature[0]); _casual=False; _armed=True; _applied=signature; _result=None
             state=editor.get_hud_editor_runtime_state(); _point=None; _streak_name=None; _streak_count=0; _notices.clear()
         if signature != _applied:
             editor._HUD_EDITOR_RUNTIME_STATE['first_to_target'] = signature[0]
             _applied = signature
+        if _reset_requested:
+            editor.set_first_to_target(signature[0]); _reset_requested=False; _result=None
+            state=editor.get_hud_editor_runtime_state()
         winner=state.get('first_to_winner')
         if _result and not winner:
             old_names=list(c['names']); rotate(_result)
             if old_names != c['names'] and c['notifications'].get('lobby'):
-                _notices.post('lobby','Next: '+ ' vs '.join(n or f'Player {i+1}' for i,n in enumerate(c['names'])),now,20)
+                _notices.post('lobby',message(c,'next',next=' / '.join(n for n in c['names'] if n not in old_names)),now,20)
         if winner and not _result:
             name=c['names'][0 if winner=='P1' else 1] or winner
             if name==_streak_name: _streak_count+=1
             else: _streak_name=name; _streak_count=1
             if _streak_count>=3 and c['notifications'].get('streak'):
-                _notices.post('streak',f'{name}: {_streak_count} SET WIN STREAK!',now,30,8)
+                _notices.post('streak',message(c,'streak',tuple(state['first_to_counts'][p] for p in ('P1','P2')),player=name,winner=name,loser=c['names'][1 if winner=='P1' else 0] or ('Player 2' if winner=='P1' else 'Player 1'),streak=_streak_count),now,30,8)
         _result=winner
         counts=tuple(state['first_to_counts'][p] for p in ('P1','P2'))
         point=tuple(n==signature[0]-1 for n in counts) if signature[0]>1 and not winner else (False,False)
         if point!=_point and any(point) and c['notifications'].get('match_point'):
             label=c['names'][0 if point[0] else 1] or ('P1' if point[0] else 'P2')
-            _notices.post('match_point','DOUBLE MATCH POINT' if all(point) else label+' MATCH POINT',now,35)
+            _notices.post('match_point',message(c,'double' if all(point) else 'point',counts,player=label),now,35)
         _point=point
         notice=notice_for(c,now,music)
         if not c['preserve']:
@@ -302,6 +575,12 @@ def tick(editor, *, active, unsafe=False):
             for p in ('P1','P2'):
                 hold=editor._runtime_hold(p)
                 hold.update(enabled=_saved_holds[p]['enabled'],auto=_saved_holds[p]['auto'])
+        if unsafe or not active:
+            if _thread: _pending=False
+            return
+        if not c['text_visible'] and not _preview:
+            if _thread: _pending=False
+            return
         _pending=rows(c,counts,winner,now,_preview,music,notice)
-        if _thread is None:
+        if _thread is None or not _thread.is_alive():
             _thread=threading.Thread(target=_worker,daemon=True,name='Native tournament HUD'); _thread.start()

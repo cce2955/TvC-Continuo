@@ -37,6 +37,7 @@ import win32con
 import win32gui
 
 from tvcgui.core.paths import resource_path, user_data_path
+from tvcgui.runtime import performance as _perf_monitor  # CONTINUO_V29_PERFORMANCE
 
 
 TARGET_FPS = 60
@@ -462,6 +463,7 @@ def apply_overlay_style(hwnd: int) -> None:
     )
 
 
+@_perf_monitor.span('overlay.window_sync')
 def sync_overlay_to_dolphin(dolphin_hwnd: Optional[int], overlay_hwnd: Optional[int]) -> Optional[tuple[int, int]]:
     if not is_valid_hwnd(overlay_hwnd):
         return None
@@ -975,6 +977,7 @@ class MasterOverlay:
         except Exception:
             pass
 
+    @_perf_monitor.span('overlay.read_control_file')
     def _read_control_file(self) -> None:
         try:
             mt = os.stat(MASTER_CONTROL_FILE).st_mtime_ns
@@ -1009,6 +1012,7 @@ class MasterOverlay:
         except Exception:
             pass
 
+    @_perf_monitor.span('overlay.read_customization')
     def _read_customization(self) -> None:
         from tvcgui.features.overlay import customization
         try:
@@ -1023,6 +1027,7 @@ class MasterOverlay:
             setattr(self.control, key, value)
         if not self.control.edit_mode:
             self._drag_team = None
+    @_perf_monitor.span('overlay.read_mission_mode_file')
     def _read_mission_mode_file(self) -> None:
         try:
             mt = os.path.getmtime(MISSION_MODE_FILE)
@@ -1136,6 +1141,7 @@ class MasterOverlay:
             return self._mission_visible_data
         return self.mission_overlay_data or {}
 
+    @_perf_monitor.span('overlay.read_mission_overlay_file')
     def _read_mission_overlay_file(self) -> None:
         try:
             mt = os.stat(MISSION_OVERLAY_FILE).st_mtime_ns
@@ -1154,6 +1160,7 @@ class MasterOverlay:
         except Exception:
             pass
 
+    @_perf_monitor.span('overlay.read_mission_menu_visual_file')
     def _read_mission_menu_visual_file(self) -> None:
         try:
             modified = os.stat(MISSION_MENU_VISUAL_FILE).st_mtime_ns
@@ -1300,6 +1307,7 @@ class MasterOverlay:
         assert self.screen is not None
         self.screen.fill(COLORKEY)
 
+    @_perf_monitor.span('overlay.read_yami_name_overlay_file')
     def _read_yami_name_overlay_file(self) -> None:
         try:
             st = os.stat(YAMI_NAME_OVERLAY_FILE)
@@ -1607,6 +1615,7 @@ class MasterOverlay:
         self._lightning_timer = 0.0
         self._lightning_spawn_interval = 999.0
 
+    @_perf_monitor.span('overlay.update_celebration')
     def update_celebration(self, dt: float) -> None:
         if not self._celebrate_active:
             return
@@ -1776,6 +1785,7 @@ class MasterOverlay:
         self._mission_scroll_pos = target
         self._mission_scroll_phase = 1.0
 
+    @_perf_monitor.span('overlay.update_mission_animations')
     def update_mission_animations(self, dt: float) -> None:
         """Drive per-step metallic gradient animations each frame and fire celebration on final-step completion."""
         reduce_motion = bool(self.control.reduce_mission_motion)
@@ -3693,6 +3703,7 @@ class MasterOverlay:
             )
 
 
+    @_perf_monitor.span('overlay.present')
     def present(self) -> None:
         pygame.display.flip()
 
@@ -3748,6 +3759,8 @@ class MasterOverlay:
                     self.hud_renderer = NullHudRenderer()
                     self.hud_renderer.on_resize(self.w, self.h)
                 perf_hud_update += time.perf_counter() - stage_start
+                if _perf_monitor.ENABLED:
+                    _perf_monitor.record("overlay.hud_update", int((time.perf_counter()-stage_start)*1e9))
 
                 self.update_mission_animations(dt)
                 self.update_celebration(dt)
@@ -3764,6 +3777,8 @@ class MasterOverlay:
                     self.hitbox_renderer = NullHitboxRenderer()
                     self.hitbox_renderer.on_resize(self.w, self.h)
                 perf_hit_update += time.perf_counter() - stage_start
+                if _perf_monitor.ENABLED:
+                    _perf_monitor.record("overlay.hit_update", int((time.perf_counter()-stage_start)*1e9))
 
                 stage_start = time.perf_counter()
                 try:
@@ -3774,6 +3789,8 @@ class MasterOverlay:
                     self.hitbox_renderer = NullHitboxRenderer()
                     self.hitbox_renderer.on_resize(self.w, self.h)
                 perf_hit_draw += time.perf_counter() - stage_start
+                if _perf_monitor.ENABLED:
+                    _perf_monitor.record("overlay.hit_draw", int((time.perf_counter()-stage_start)*1e9))
 
                 if not self.control.show_hud:
                     self.draw_mission_overlay()
@@ -3789,6 +3806,8 @@ class MasterOverlay:
                     self.hud_renderer = NullHudRenderer()
                     self.hud_renderer.on_resize(self.w, self.h)
                 perf_hud_draw += time.perf_counter() - stage_start
+                if _perf_monitor.ENABLED:
+                    _perf_monitor.record("overlay.hud_draw", int((time.perf_counter()-stage_start)*1e9))
 
                 self.draw_yami_name_overlay()
                 self.draw_mission_overlay()
@@ -3817,8 +3836,12 @@ class MasterOverlay:
 
 
 def main() -> None:
-    overlay = MasterOverlay()
-    overlay.run()
+    _perf_monitor.start("overlay")
+    try:
+        overlay = MasterOverlay()
+        overlay.run()
+    finally:
+        _perf_monitor.stop()
 
 
 if __name__ == "__main__":

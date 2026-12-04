@@ -55,6 +55,13 @@ def _tk_thread_main() -> None:
     global _TK_ROOT
 
     root = tk.Tk()
+    from tvcgui.core.bug_report import record, install_thread_hook
+    install_thread_hook()
+    original_callback = root.report_callback_exception
+    def report_callback(exc_type, exc, tb):
+        record("Tk callback", exc)
+        original_callback(exc_type, exc, tb)
+    root.report_callback_exception = report_callback
     root.withdraw()  # hidden host root
     _TK_ROOT = root
 
@@ -77,6 +84,7 @@ def _tk_thread_main() -> None:
                 task.out = task.fn(root)
             except BaseException as e:
                 task.err = e
+                record("Tk task", e)
                 try:
                     traceback.print_exception(type(e), e, e.__traceback__)
                 except Exception:

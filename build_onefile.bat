@@ -6,11 +6,30 @@ if not exist "%PYTHON%" (
     exit /b 1
 )
 
+"%PYTHON%" -c "import sys; assert sys.version_info[:2] == (3, 13)"
+if errorlevel 1 (
+    echo [build] V23-4 recovery requires Python 3.13.
+    exit /b 1
+)
+
 rem PyInstaller can finish successfully after excluding a broken Tkinter.
 rem Check Tcl startup before removing any previous build artifacts.
 "%PYTHON%" -c "import tkinter; tkinter.Tcl()"
 if errorlevel 1 (
     echo [build] Tkinter/Tcl is unavailable; refusing to produce an incomplete EXE.
+    exit /b 1
+)
+
+rem Font import requires Pillow in the packaged executable.
+"%PYTHON%" -c "from PIL import Image, ImageFont, ImageDraw; from PIL import _imaging, _imagingft"
+if errorlevel 1 (
+    echo [build] Pillow unavailable. Installing Pillow...
+    "%PYTHON%" -m pip install Pillow
+    if errorlevel 1 exit /b 1
+)
+"%PYTHON%" -c "from PIL import Image, ImageFont, ImageDraw; from PIL import _imaging, _imagingft"
+if errorlevel 1 (
+    echo [build] Pillow font support unavailable; refusing to build.
     exit /b 1
 )
 
@@ -61,8 +80,28 @@ if errorlevel 1 (
     exit /b 1
 )
 
+rem Verify Pillow native imaging and FreeType extensions were collected.
+findstr /C:"_imaging." /C:"_imaging.cp" build-current\TvCGUI_onefile\Analysis-00.toc >nul
+if errorlevel 1 (
+    echo [build] FAILED: Pillow imaging extension missing.
+    exit /b 1
+)
+findstr /C:"_imagingft." /C:"_imagingft.cp" build-current\TvCGUI_onefile\Analysis-00.toc >nul
+if errorlevel 1 (
+    echo [build] FAILED: Pillow FreeType extension missing.
+    exit /b 1
+)
+
 if not exist "dist-current\TvCGUI.exe" (
     echo [build] FAILED: PyInstaller did not produce TvCGUI.exe.
+    pause
+    exit /b 1
+)
+
+echo [build] Running frozen executable Pillow self-test...
+"dist-current\TvCGUI.exe" --pillow-self-test
+if errorlevel 1 (
+    echo [build] FAILED: Frozen Pillow self-test failed. Do not distribute this EXE.
     pause
     exit /b 1
 )

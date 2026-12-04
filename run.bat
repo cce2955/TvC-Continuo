@@ -4,9 +4,6 @@ setlocal EnableExtensions
 rem === Resolve paths ===
 set "ROOT=%~dp0"
 
-rem your setup script in the same folder as this .bat
-set "SETUP=%ROOT%userundotbatinstead.ps1"
-
 rem venv python
 set "PYEXE=%ROOT%.venv\Scripts\python.exe"
 
@@ -15,36 +12,15 @@ set "APPDIR=%ROOT%tdp-modules"
 set "MAIN=%APPDIR%\main.py"
 
 rem -------------------------------------------------
-rem Step 1: ensure venv exists (if not, run setup)
+rem Check for the project virtual environment.
 rem -------------------------------------------------
 if exist "%PYEXE%" goto HAVE_VENV
 
-echo [run.bat] Python virtualenv not found at:
+echo [run.bat] Python virtual environment not found at:
 echo   "%PYEXE%"
-
-if exist "%SETUP%" goto DO_SETUP
-
-echo [run.bat] ERROR: setup script is missing at:
-echo   "%SETUP%"
-echo Extract the full zip or clone the whole repo.
+echo Follow "how to install.txt" to create it and install dependencies.
 set "ERR=1"
 goto END
-
-:DO_SETUP
-echo [run.bat] Running setup script (this may take a few minutes)...
-powershell -NoProfile -ExecutionPolicy Bypass -File "%SETUP%"
-if errorlevel 1 (
-    echo [run.bat] ERROR: setup script failed with code %errorlevel%.
-    set "ERR=%ERRORLEVEL%"
-    goto END
-)
-
-if not exist "%PYEXE%" (
-    echo [run.bat] ERROR: after setup, venv interpreter still missing:
-    echo   "%PYEXE%"
-    set "ERR=1"
-    goto END
-)
 
 :HAVE_VENV
 

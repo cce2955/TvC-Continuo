@@ -16,8 +16,7 @@ assembly listings, decompiler output, or binary-derived generated source.
 
 Before opening a pull request:
 
-1. Run the test suite.
-2. Run `python tools/release_audit.py .`.
-3. Confirm that new dependencies and assets are listed in
+1. Run `python tools/release_audit.py .`.
+2. Confirm that new dependencies and assets are listed in
    `THIRD_PARTY_NOTICES.txt` with their licenses.
-4. Explain the evidence level for new addresses, offsets, and bit meanings.
+3. Explain the evidence level for new addresses, offsets, and bit meanings.
