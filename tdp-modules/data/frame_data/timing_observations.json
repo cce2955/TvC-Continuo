@@ -7194,7 +7194,7 @@
             "blockstun": {
               "confidence": "confirmed",
               "matches": 3,
-              "sample_count": 15,
+              "sample_count": 16,
               "samples": [
                 15,
                 15,
@@ -7210,7 +7210,8 @@
                 2,
                 13,
                 14,
-                15
+                15,
+                1
               ],
               "value": 15
             },
@@ -7756,10 +7757,9 @@
           "fields": {
             "damage": {
               "confidence": "confirmed",
-              "matches": 7,
+              "matches": 6,
               "sample_count": 16,
               "samples": [
-                940,
                 1057,
                 940,
                 940,
@@ -7774,7 +7774,8 @@
                 1873,
                 1069,
                 1069,
-                1069
+                1069,
+                1130
               ],
               "value": 940
             },
@@ -7806,7 +7807,6 @@
               "matches": 10,
               "sample_count": 16,
               "samples": [
-                21,
                 17,
                 11,
                 17,
@@ -7821,7 +7821,8 @@
                 17,
                 17,
                 13,
-                17
+                17,
+                16
               ],
               "value": 17
             }
@@ -8335,11 +8336,10 @@
               "value": 11
             },
             "damage": {
-              "confidence": "matched",
-              "matches": 2,
+              "confidence": "confirmed",
+              "matches": 3,
               "sample_count": 16,
               "samples": [
-                2002,
                 748,
                 860,
                 860,
@@ -8354,16 +8354,16 @@
                 609,
                 654,
                 907,
-                748
+                748,
+                860
               ],
-              "value": 748
+              "value": 860
             },
             "hitstop": {
               "confidence": "confirmed",
               "matches": 6,
               "sample_count": 16,
               "samples": [
-                7,
                 7,
                 6,
                 6,
@@ -8378,7 +8378,8 @@
                 7,
                 7,
                 7,
-                4
+                4,
+                7
               ],
               "value": 7
             },
@@ -8387,7 +8388,6 @@
               "matches": 8,
               "sample_count": 16,
               "samples": [
-                17,
                 17,
                 17,
                 16,
@@ -8402,7 +8402,8 @@
                 3,
                 15,
                 17,
-                15
+                15,
+                17
               ],
               "value": 17
             }
@@ -8474,28 +8475,31 @@
             "damage": {
               "confidence": "matched",
               "matches": 2,
-              "sample_count": 2,
+              "sample_count": 3,
               "samples": [
                 661,
-                661
+                661,
+                760
               ],
               "value": 661
             },
             "hitstop": {
               "confidence": "single",
               "matches": 1,
-              "sample_count": 2,
+              "sample_count": 3,
               "samples": [
                 9,
-                6
+                6,
+                5
               ],
               "value": 9
             },
             "hitstun": {
-              "confidence": "matched",
-              "matches": 2,
-              "sample_count": 2,
+              "confidence": "confirmed",
+              "matches": 3,
+              "sample_count": 3,
               "samples": [
+                17,
                 17,
                 17
               ],
@@ -8693,33 +8697,36 @@
             "damage": {
               "confidence": "matched",
               "matches": 2,
-              "sample_count": 5,
+              "sample_count": 6,
               "samples": [
                 860,
                 2892,
                 10971,
                 3327,
-                860
+                860,
+                2547
               ],
               "value": 860
             },
             "hitstop": {
               "confidence": "confirmed",
-              "matches": 3,
-              "sample_count": 4,
+              "matches": 4,
+              "sample_count": 5,
               "samples": [
                 3,
                 3,
                 219,
+                3,
                 3
               ],
               "value": 3
             },
             "hitstun": {
               "confidence": "confirmed",
-              "matches": 5,
-              "sample_count": 5,
+              "matches": 6,
+              "sample_count": 6,
               "samples": [
+                21,
                 21,
                 21,
                 21,
@@ -9543,7 +9550,6 @@
               "matches": 2,
               "sample_count": 16,
               "samples": [
-                2,
                 14,
                 9,
                 1,
@@ -9558,9 +9564,10 @@
                 12,
                 12,
                 14,
-                11
+                11,
+                20
               ],
-              "value": 2
+              "value": 14
             },
             "damage": {
               "confidence": "matched",
@@ -9591,7 +9598,6 @@
               "matches": 2,
               "sample_count": 16,
               "samples": [
-                83,
                 84,
                 82,
                 6,
@@ -9606,7 +9612,8 @@
                 2,
                 6,
                 16,
-                18
+                18,
+                11
               ],
               "value": 84
             },
@@ -15236,26 +15243,29 @@
             "damage": {
               "confidence": "single",
               "matches": 1,
-              "sample_count": 1,
+              "sample_count": 2,
               "samples": [
-                1140
+                1140,
+                960
               ],
               "value": 1140
             },
             "hitstop": {
               "confidence": "single",
               "matches": 1,
-              "sample_count": 1,
+              "sample_count": 2,
               "samples": [
-                1
+                1,
+                5
               ],
               "value": 1
             },
             "hitstun": {
-              "confidence": "single",
-              "matches": 1,
-              "sample_count": 1,
+              "confidence": "matched",
+              "matches": 2,
+              "sample_count": 2,
               "samples": [
+                12,
                 12
               ],
               "value": 12
@@ -15910,9 +15920,10 @@
             "blockstun": {
               "confidence": "single",
               "matches": 1,
-              "sample_count": 1,
+              "sample_count": 2,
               "samples": [
-                2
+                2,
+                1
               ],
               "value": 2
             },
@@ -24690,7 +24701,6 @@
               "matches": 2,
               "sample_count": 16,
               "samples": [
-                2784,
                 12770,
                 7084,
                 2360,
@@ -24705,6 +24715,7 @@
                 2394,
                 3520,
                 13581,
+                3680,
                 3680
               ],
               "value": 3200
@@ -24714,7 +24725,6 @@
               "matches": 3,
               "sample_count": 16,
               "samples": [
-                6,
                 11,
                 1,
                 13,
@@ -24729,7 +24739,8 @@
                 7,
                 6,
                 5,
-                5
+                5,
+                1
               ],
               "value": 12
             },
@@ -24738,8 +24749,8 @@
               "matches": 15,
               "sample_count": 16,
               "samples": [
-                21,
                 22,
+                21,
                 21,
                 21,
                 21,
@@ -24814,7 +24825,6 @@
               "matches": 2,
               "sample_count": 16,
               "samples": [
-                9742,
                 1009,
                 5521,
                 4164,
@@ -24829,7 +24839,8 @@
                 720,
                 720,
                 3088,
-                3200
+                3200,
+                1460
               ],
               "value": 720
             },
@@ -35238,7 +35249,6 @@
               "matches": 9,
               "sample_count": 16,
               "samples": [
-                12,
                 1,
                 15,
                 1,
@@ -35253,7 +35263,8 @@
                 1,
                 4,
                 1,
-                1
+                1,
+                2
               ],
               "value": 1
             },
@@ -35262,7 +35273,6 @@
               "matches": 1,
               "sample_count": 16,
               "samples": [
-                1334,
                 1973,
                 1280,
                 5945,
@@ -35277,16 +35287,16 @@
                 1138,
                 7950,
                 10870,
-                960
+                960,
+                7439
               ],
-              "value": 1334
+              "value": 1973
             },
             "hitstop": {
               "confidence": "confirmed",
-              "matches": 3,
+              "matches": 4,
               "sample_count": 16,
               "samples": [
-                76,
                 63,
                 48,
                 71,
@@ -35301,7 +35311,8 @@
                 6,
                 10,
                 6,
-                12
+                12,
+                6
               ],
               "value": 6
             },
@@ -35310,7 +35321,6 @@
               "matches": 6,
               "sample_count": 16,
               "samples": [
-                12,
                 2,
                 21,
                 10,
@@ -35325,7 +35335,8 @@
                 2,
                 17,
                 17,
-                21
+                21,
+                12
               ],
               "value": 21
             }

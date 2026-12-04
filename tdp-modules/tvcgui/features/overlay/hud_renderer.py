@@ -27,6 +27,8 @@ import win32gui
 from tvcgui.core.paths import user_data_path
 from tvcgui.features.overlay.damage_scaling import build_damage_breakdown_lines, build_live_damage_modifier
 from tvcgui.runtime.input_monitor import action_name as realtime_action_name
+from tvcgui.runtime.stun_ipc import open_channel as _open_stun_channel, MAX_AGE_NS as _STUN_MAX_AGE
+import atexit
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -1199,9 +1201,91 @@ def read_realtime_input_data() -> dict:
         pass
     return _cached_realtime_inputs
 
+# CONTINUO_V220: allow replacement while reading on Windows. Read bytes and
+# close the handle before decoding JSON, including on non-Windows hosts.
+def _read_stun_sidecar_bytes(path):
+    if os.name != "nt":
+        with open(path, "rb") as handle:
+            return handle.read()
+    import msvcrt
+    from ctypes import wintypes
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    create = kernel.CreateFileW
+    create.argtypes = (wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD,
+                       ctypes.c_void_p, wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE)
+    create.restype = wintypes.HANDLE
+    close = kernel.CloseHandle
+    close.argtypes = (wintypes.HANDLE,)
+    close.restype = wintypes.BOOL
+    # GENERIC_READ, FILE_SHARE_READ|WRITE|DELETE, OPEN_EXISTING, NORMAL.
+    raw = create(os.fspath(path), 0x80000000, 7, None, 3, 0x80, None)
+    if raw is None or raw == ctypes.c_void_p(-1).value:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        fd = msvcrt.open_osfhandle(raw, os.O_RDONLY | os.O_BINARY)
+    except BaseException:
+        close(raw)
+        raise
+    try:
+        handle = os.fdopen(fd, "rb")
+    except BaseException:
+        os.close(fd)
+        raise
+    with handle:
+        return handle.read()
+
+
+# CONTINUO_V221: keep one mapping handle, decode only new committed snapshots.
+_stun_channel = None
+_stun_open_after = 0.0
+_stun_mapped_stamp = 0
+_stun_mapped_cache = {}
+
+def _close_stun_channel():
+    global _stun_channel
+    if _stun_channel is not None:
+        _stun_channel.close()
+        _stun_channel = None
+
+atexit.register(_close_stun_channel)
+
+def _read_mapped_stun():
+    global _stun_channel, _stun_open_after, _stun_mapped_stamp, _stun_mapped_cache
+    if _stun_channel is None and time.monotonic() >= _stun_open_after:
+        _stun_open_after = time.monotonic() + 1.0
+        _stun_channel = _open_stun_channel(REALTIME_STUN_FILE)
+    if _stun_channel is None:
+        return None
+    try:
+        result = _stun_channel.read(_stun_mapped_stamp)
+        if result is None:
+            _stun_mapped_stamp = 0
+            _stun_mapped_cache = {}
+            return None
+        stamp, data = result
+        if data is not None:
+            loaded = json.loads(data)
+            if not isinstance(loaded, dict):
+                return None
+            _stun_mapped_stamp = stamp
+            _stun_mapped_cache = loaded
+        return _stun_mapped_cache
+    except BlockingIOError:
+        if 0 < _stun_mapped_stamp and 0 <= time.monotonic_ns()-_stun_mapped_stamp <= _STUN_MAX_AGE:
+            return _stun_mapped_cache
+        return None
+    except (OSError, ValueError):
+        _close_stun_channel()
+        _stun_mapped_stamp = 0
+        _stun_mapped_cache = {}
+        return None
+
 def read_realtime_stun_data() -> dict:
     """Read the tiny native-stun IPC independently of input history."""
     global _last_realtime_stun_signature, _cached_realtime_stun
+    mapped = _read_mapped_stun()
+    if mapped is not None:
+        return mapped
     try:
         stat = os.stat(REALTIME_STUN_FILE)
         signature = (
@@ -1211,14 +1295,20 @@ def read_realtime_stun_data() -> dict:
             int(getattr(stat, "st_ino", 0)),
         )
         if signature != _last_realtime_stun_signature:
-            with open(REALTIME_STUN_FILE, encoding="utf-8") as f:
-                loaded = json.load(f)
+            loaded = json.loads(_read_stun_sidecar_bytes(REALTIME_STUN_FILE))
             if isinstance(loaded, dict):
                 _cached_realtime_stun = loaded
                 _last_realtime_stun_signature = signature
     except Exception:
         pass
-    return _cached_realtime_stun
+    # A crashed writer must not leave a previous mapped/file session live.
+    try:
+        age = time.time_ns() - int(_cached_realtime_stun.get("written_wall_ns", 0))
+        if 0 <= age <= _STUN_MAX_AGE:
+            return _cached_realtime_stun
+    except (ValueError, TypeError):
+        pass
+    return {}
 
 
 def read_realtime_move_data() -> dict:

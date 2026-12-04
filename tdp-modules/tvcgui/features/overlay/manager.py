@@ -27,9 +27,12 @@ from tvcgui.features.frame_data.attack_property_runtime import resolve_live_atta
 from tvcgui.runtime.realtime_sampler import RealtimeCombatSampler
 from tvcgui.runtime.mission_events import MissionEventStream
 from tvcgui.runtime.performance import record as _perf_record
+from tvcgui.runtime.stun_ipc import open_channel as _open_stun_channel, CAPACITY as _STUN_CAPACITY, HEADER as _STUN_HEADER
 
 # CONTINUO_V218: bound stun IPC, not the sampling rate.
 _STUN_IPC_INTERVAL = 1.0 / 120.0
+# CONTINUO_V220: retry the latest snapshot, not a stale serialized payload.
+_STUN_IPC_RETRY = 0.025
 from tvcgui.features.overlay.damage_scaling import annotate_damage_scaling_payload
 from tvcgui.features.overlay.hitstun_scaling import annotate_hitstun_scaling_payload
 
@@ -1244,65 +1247,102 @@ class HudOverlayManager:
         collapse several 1F native decrements. This transport contains only the
         current combat counters/contact tokens and lives in the OS temp dir.
         """
-        next_publish = 0.0
-        while True:
-            with self._input_bridge_condition:
-                while not self._stun_bridge_dirty and not self._stun_bridge_stop:
-                    self._input_bridge_condition.wait(timeout=0.25)
-                if self._stun_bridge_stop and not self._stun_bridge_dirty:
-                    return
-                # A notification must not shorten the interval. Wait releases
-                # the condition lock so samplers keep appending every edge.
-                while not self._stun_bridge_stop:
-                    remaining = next_publish - time.monotonic()
-                    if remaining <= 0:
-                        break
-                    self._input_bridge_condition.wait(timeout=remaining)
-                next_publish = time.monotonic() + _STUN_IPC_INTERVAL
-                publish_started = time.monotonic_ns()
-                slots = {
-                    slot: {
-                        "latest": self._stun_slot_latest(state),
-                        "actions": [dict(item) for item in state.get("actions", ())[-24:]],
-                        "move_log": [dict(item) for item in state.get("move_log", ())[-96:]],
-                        "stun_samples": [dict(item) for item in state.get("stun_samples", ())[-64:]],
-                    }
-                    for slot, state in self._input_bridge_slots.items()
-                }
-                hs_teams = {
-                    team: {
-                        "latest": dict(state.get("latest") or {}),
-                        "events": [dict(item) for item in state.get("events", ())[-8:]],
-                    }
-                    for team, state in self._hs_bridge_teams.items()
-                }
-                bs_teams = {
-                    team: {
-                        "latest": dict(state.get("latest") or {}),
-                        "events": [dict(item) for item in state.get("events", ())[-8:]],
-                    }
-                    for team, state in self._bs_bridge_teams.items()
-                }
-                self._stun_bridge_dirty = False
-
-            payload = {
-                "written_wall_ns": time.time_ns(),
-                "slots": slots,
-                "hs_teams": hs_teams,
-                "bs_teams": bs_teams,
-            }
+        # CONTINUO_V221: one mapping per writer lifetime; original file fallback.
+        channel = _open_stun_channel(HUD_REALTIME_STUN_FILE)
+        if channel is not None:
             try:
-                serialized = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
-                tmp = f"{HUD_REALTIME_STUN_FILE}.tmp"
-                with open(tmp, "w", encoding="utf-8") as handle:
-                    handle.write(serialized)
-                os.replace(tmp, HUD_REALTIME_STUN_FILE)
-                self._last_realtime_stun_serialized = serialized
-            except Exception:
-                _perf_record("ipc.stun.publish", time.monotonic_ns() - publish_started, failed=True)
-            else:
-                _perf_record("ipc.stun.publish", time.monotonic_ns() - publish_started,
-                             units=len(slots))
+                channel.clear()
+            except OSError:
+                channel.close()
+                channel = None
+        try:
+            next_publish = 0.0
+            while True:
+                with self._input_bridge_condition:
+                    while not self._stun_bridge_dirty and not self._stun_bridge_stop:
+                        self._input_bridge_condition.wait(timeout=0.25)
+                    if self._stun_bridge_stop and not self._stun_bridge_dirty:
+                        return
+                    # A notification must not shorten the interval. Wait releases
+                    # the condition lock so samplers keep appending every edge.
+                    while not self._stun_bridge_stop:
+                        remaining = next_publish - time.monotonic()
+                        if remaining <= 0:
+                            break
+                        self._input_bridge_condition.wait(timeout=remaining)
+                    next_publish = time.monotonic() + _STUN_IPC_INTERVAL
+                    publish_started = time.monotonic_ns()
+                    slots = {
+                        slot: {
+                            "latest": self._stun_slot_latest(state),
+                            "actions": [dict(item) for item in state.get("actions", ())[-24:]],
+                            "move_log": [dict(item) for item in state.get("move_log", ())[-96:]],
+                            "stun_samples": [dict(item) for item in state.get("stun_samples", ())[-64:]],
+                        }
+                        for slot, state in self._input_bridge_slots.items()
+                    }
+                    hs_teams = {
+                        team: {
+                            "latest": dict(state.get("latest") or {}),
+                            "events": [dict(item) for item in state.get("events", ())[-8:]],
+                        }
+                        for team, state in self._hs_bridge_teams.items()
+                    }
+                    bs_teams = {
+                        team: {
+                            "latest": dict(state.get("latest") or {}),
+                            "events": [dict(item) for item in state.get("events", ())[-8:]],
+                        }
+                        for team, state in self._bs_bridge_teams.items()
+                    }
+                    self._stun_bridge_dirty = False
+
+                payload = {
+                    "written_wall_ns": time.time_ns(),
+                    "slots": slots,
+                    "hs_teams": hs_teams,
+                    "bs_teams": bs_teams,
+                }
+                try:
+                    serialized = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+                    encoded = serialized.encode("utf-8")
+                    if channel is not None and len(encoded) <= _STUN_CAPACITY - _STUN_HEADER.size:
+                        channel.publish(encoded)
+                        _perf_record("ipc.stun.transport.mapping", 0, units=len(encoded))
+                    else:
+                        # Oversize snapshots are never truncated. Invalidate old
+                        # mapped data before using the original file transport.
+                        if channel is not None:
+                            channel.clear()
+                        tmp = f"{HUD_REALTIME_STUN_FILE}.tmp"
+                        with open(tmp, "wb") as handle:
+                            handle.write(encoded)
+                        os.replace(tmp, HUD_REALTIME_STUN_FILE)
+                        _perf_record("ipc.stun.transport.file", 0, units=len(encoded))
+                    self._last_realtime_stun_serialized = serialized
+                except Exception as exc:
+                    _perf_record("ipc.stun.publish", time.monotonic_ns() - publish_started, failed=True)
+                    # Separate sharing/access failures from other transport errors.
+                    code = getattr(exc, "winerror", None)
+                    kind = "busy" if isinstance(exc, BlockingIOError) else ("sharing" if code in (32, 33) else ("access" if code == 5 else "other"))
+                    _perf_record("ipc.stun.failure." + kind, 0, failed=True)
+                    # Retain dirty state even if no further combat sample arrives.
+                    # Rebuild the payload on retry so newer samples cannot be lost.
+                    with self._input_bridge_condition:
+                        if not self._stun_bridge_stop:
+                            self._stun_bridge_dirty = True
+                            next_publish = max(next_publish, time.monotonic() + _STUN_IPC_RETRY)
+                else:
+                    _perf_record("ipc.stun.publish", time.monotonic_ns() - publish_started,
+                                 units=len(slots))
+        finally:
+            if channel is not None:
+                try:
+                    channel.clear()
+                except OSError:
+                    pass
+                finally:
+                    channel.close()
 
     def _set_input_sampler_targets(self, render_snap_by_slot: dict) -> None:
         self._realtime_sampler.set_targets(render_snap_by_slot)
