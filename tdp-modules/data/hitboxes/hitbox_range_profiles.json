@@ -5703,24 +5703,24 @@
       },
       "char_id": 13,
       "contact_audit": {
-        "confirmed_events": 2,
+        "confirmed_events": 3,
         "last_mismatch": false,
         "last_signal": "damage",
-        "last_update_ms": 129592,
+        "last_update_ms": 62518,
         "latest": {
           "action_frame": 6,
           "hitbox_index": 0,
-          "hurtbox_index": 5,
+          "hurtbox_index": 1,
           "predicted_touch": true,
           "samples": 1,
           "signal": "damage",
           "surface_gap": 0.0,
           "target_char_id": 12,
           "truth": false,
-          "updated_ms": 129592
+          "updated_ms": 62518
         },
         "ruler_mismatches": 0,
-        "truth_events": 2,
+        "truth_events": 3,
         "unresolved_events": 0,
         "version": 2,
         "witnesses": [
@@ -5754,6 +5754,25 @@
             "local_z": 0.0,
             "mismatch_count": 0,
             "overlap": 0.33017147165073274,
+            "predicted_touch_last": true,
+            "radius": 0.19999998807907104,
+            "samples": 1,
+            "signal": "damage",
+            "surface_gap": 0.0,
+            "target_char_id": 12,
+            "truth": false
+          },
+          {
+            "action_frame": 6,
+            "confidence": "geometry_overlap",
+            "hitbox_index": 0,
+            "hurtbox_index": 1,
+            "last_seen_ms": 62518,
+            "local_x": 0.7505159378051758,
+            "local_y": 1.1779968738555908,
+            "local_z": 0.0,
+            "mismatch_count": 0,
+            "overlap": 0.4393004453789332,
             "predicted_touch_last": true,
             "radius": 0.19999998807907104,
             "samples": 1,
@@ -5895,7 +5914,7 @@
       "tip_radius": 0.19999998807907104,
       "tip_y_from_start": 1.1779968738555908,
       "tip_z_from_start": 0.0,
-      "updated_ms": 129592,
+      "updated_ms": 62518,
       "vertical_envelope": {
         "lower_active_frame": 8,
         "lower_forward_from_start": 0.5941736176609993,
@@ -6884,27 +6903,46 @@
       },
       "char_id": 13,
       "contact_audit": {
-        "confirmed_events": 6,
+        "confirmed_events": 8,
         "last_mismatch": false,
         "last_signal": "damage",
-        "last_update_ms": 452810,
+        "last_update_ms": 64717,
         "latest": {
-          "action_frame": 10,
+          "action_frame": 8,
           "hitbox_index": 1,
-          "hurtbox_index": 6,
+          "hurtbox_index": 7,
           "predicted_touch": true,
-          "samples": 1,
+          "samples": 2,
           "signal": "damage",
-          "surface_gap": 0.1893974374479247,
-          "target_char_id": 1,
-          "truth": false,
-          "updated_ms": 452810
+          "surface_gap": 0.026400311332503756,
+          "target_char_id": 12,
+          "truth": true,
+          "updated_ms": 64717
         },
         "ruler_mismatches": 1,
-        "truth_events": 6,
+        "truth_events": 8,
         "unresolved_events": 0,
         "version": 2,
         "witnesses": [
+          {
+            "action_frame": 8,
+            "confidence": "geometry_overlap",
+            "hitbox_index": 1,
+            "hurtbox_index": 7,
+            "last_seen_ms": 64717,
+            "local_x": 1.1733569145202636,
+            "local_y": 1.1733663380146027,
+            "local_z": 2.4795530407573096e-05,
+            "mismatch_count": 0,
+            "overlap": 0.0563431753771307,
+            "predicted_touch_last": true,
+            "radius": 0.2199999988079071,
+            "samples": 2,
+            "signal": "damage",
+            "surface_gap": 0.009240108966376314,
+            "target_char_id": 12,
+            "truth": true
+          },
           {
             "action_frame": 10,
             "confidence": "nearest_geometry",
@@ -7096,7 +7134,7 @@
       "tip_radius": 0.2199999988079071,
       "tip_y_from_start": 0.06701993942260742,
       "tip_z_from_start": 2.4795530407573096e-05,
-      "updated_ms": 452810,
+      "updated_ms": 64717,
       "vertical_envelope": {
         "lower_active_frame": 8,
         "lower_forward_from_start": 0.4793233871459961,
@@ -7125,24 +7163,24 @@
       },
       "char_id": 13,
       "contact_audit": {
-        "confirmed_events": 2,
-        "last_mismatch": false,
+        "confirmed_events": 3,
+        "last_mismatch": true,
         "last_signal": "damage",
-        "last_update_ms": 133778,
+        "last_update_ms": 66280,
         "latest": {
           "action_frame": 9,
           "hitbox_index": 0,
-          "hurtbox_index": 8,
-          "predicted_touch": true,
+          "hurtbox_index": 2,
+          "predicted_touch": false,
           "samples": 1,
           "signal": "damage",
           "surface_gap": 0.0,
           "target_char_id": 12,
           "truth": false,
-          "updated_ms": 133778
+          "updated_ms": 66280
         },
-        "ruler_mismatches": 0,
-        "truth_events": 2,
+        "ruler_mismatches": 1,
+        "truth_events": 3,
         "unresolved_events": 0,
         "version": 2,
         "witnesses": [
@@ -7177,6 +7215,25 @@
             "mismatch_count": 0,
             "overlap": 0.43349601537114474,
             "predicted_touch_last": true,
+            "radius": 0.25,
+            "samples": 1,
+            "signal": "damage",
+            "surface_gap": 0.0,
+            "target_char_id": 12,
+            "truth": false
+          },
+          {
+            "action_frame": 9,
+            "confidence": "geometry_overlap",
+            "hitbox_index": 0,
+            "hurtbox_index": 2,
+            "last_seen_ms": 66280,
+            "local_x": 0.7225580215454102,
+            "local_y": 0.7907133102416992,
+            "local_z": 2.4795530407573096e-05,
+            "mismatch_count": 1,
+            "overlap": 0.43210280345763646,
+            "predicted_touch_last": false,
             "radius": 0.25,
             "samples": 1,
             "signal": "damage",
@@ -7289,7 +7346,7 @@
       "tip_radius": 0.25,
       "tip_y_from_start": 2.0803301334381104,
       "tip_z_from_start": 2.4795530407573096e-05,
-      "updated_ms": 133778,
+      "updated_ms": 66280,
       "vertical_envelope": {
         "lower_active_frame": 10,
         "lower_forward_from_start": -0.05850565433502197,
@@ -7303,6 +7360,147 @@
         "upper_shape_index": 1,
         "upper_y_from_start": 2.4417011737823486,
         "upper_z_from_start": 2.4795530407573096e-05,
+        "version": 1
+      },
+      "vertical_geometry_source": "full_active_envelope"
+    },
+    "13:309": {
+      "advance_at_tip": 0.5409703254699707,
+      "anchor": "fighter_root",
+      "calibration": {
+        "false_negative_hits": 0,
+        "false_positive_adjustments": 0,
+        "false_positive_streak": 0,
+        "pips": 0
+      },
+      "char_id": 13,
+      "display_mode": "ground_ruler",
+      "dynamic_sweep": {
+        "frame_count": 3,
+        "frames": [
+          {
+            "frame": 1,
+            "root": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "shapes": [
+              [
+                -0.16406869888305664,
+                0.19029399752616882,
+                0.0,
+                0.28999999165534973
+              ],
+              [
+                -0.3670954704284668,
+                0.7189098596572876,
+                0.0,
+                0.28999999165534973
+              ]
+            ]
+          },
+          {
+            "frame": 2,
+            "root": [
+              0.39999961853027344,
+              0.03500000014901161,
+              0.0
+            ],
+            "shapes": [
+              [
+                -0.6030888557434082,
+                1.4135927818715572,
+                0.0,
+                0.28999999165534973
+              ],
+              [
+                0.34895849227905273,
+                1.195151176303625,
+                0.0,
+                0.28999999165534973
+              ]
+            ]
+          },
+          {
+            "frame": 3,
+            "root": [
+              0.5409703254699707,
+              0.0559999980032444,
+              0.0
+            ],
+            "shapes": [
+              [
+                -0.49921369552612305,
+                1.2747304402291775,
+                0.0,
+                0.28999999165534973
+              ],
+              [
+                0.49773359298706055,
+                1.335608121007681,
+                0.0,
+                0.28999999165534973
+              ]
+            ]
+          }
+        ],
+        "shape_count": 6,
+        "version": 2
+      },
+      "horizontal_envelope": {
+        "active_frame": 3,
+        "advance_at_tip": 0.5409703254699707,
+        "reach_from_start": 1.328703910112381,
+        "shape_index": 1,
+        "tip_center_from_active_root": 0.49773359298706055,
+        "tip_center_from_start": 1.0387039184570312,
+        "tip_radius": 0.28999999165534973,
+        "tip_y_from_start": 1.3916081190109253,
+        "tip_z_from_start": 0.0,
+        "version": 1
+      },
+      "last_sample": {
+        "active_root": [
+          7.728514194488525,
+          0.0559999980032444,
+          0.0
+        ],
+        "advance_at_tip": 0.5409703254699707,
+        "reach_from_start": 1.328703910112381,
+        "start_root": [
+          7.187543869018555,
+          0.0,
+          0.0
+        ],
+        "tip_center_from_active_root": 0.49773359298706055
+      },
+      "move_id": 309,
+      "move_kind": "ground_special",
+      "move_name": "SBK H",
+      "profile_schema": 5,
+      "reach_from_start": 1.328703910112381,
+      "ruler_geometry_source": "max_horizontal_active_envelope",
+      "samples": 1,
+      "tip_center_from_active_root": 0.49773359298706055,
+      "tip_center_from_start": 1.0387039184570312,
+      "tip_radius": 0.28999999165534973,
+      "tip_y_from_start": 1.3916081190109253,
+      "tip_z_from_start": 0.0,
+      "updated_ms": 61145,
+      "vertical_envelope": {
+        "lower_active_frame": 1,
+        "lower_forward_from_start": -0.16406869888305664,
+        "lower_radius": 0.28999999165534973,
+        "lower_shape_index": 0,
+        "lower_y_from_start": -0.09970599412918091,
+        "lower_z_from_start": 0.0,
+        "upper_active_frame": 2,
+        "upper_forward_from_start": -0.20308923721313477,
+        "upper_radius": 0.28999999165534973,
+        "upper_shape_index": 0,
+        "upper_y_from_start": 1.7385927736759186,
+        "upper_z_from_start": 0.0,
         "version": 1
       },
       "vertical_geometry_source": "full_active_envelope"
@@ -7489,7 +7687,7 @@
       "vertical_geometry_source": "full_active_envelope"
     },
     "13:315": {
-      "advance_at_tip": 0.0,
+      "advance_at_tip": -0.003742694854736328,
       "anchor": "fighter_root",
       "calibration": {
         "false_negative_hits": 0,
@@ -7499,41 +7697,41 @@
       },
       "char_id": 13,
       "contact_audit": {
-        "confirmed_events": 5,
+        "confirmed_events": 9,
         "last_mismatch": false,
         "last_signal": "damage",
-        "last_update_ms": 132941,
+        "last_update_ms": 64317,
         "latest": {
-          "action_frame": 21,
+          "action_frame": 13,
           "hitbox_index": 1,
           "hurtbox_index": 9,
           "predicted_touch": true,
-          "samples": 3,
+          "samples": 5,
           "signal": "damage",
           "surface_gap": 0.0,
           "target_char_id": 12,
           "truth": true,
-          "updated_ms": 132941
+          "updated_ms": 64317
         },
         "ruler_mismatches": 0,
-        "truth_events": 5,
+        "truth_events": 9,
         "unresolved_events": 0,
         "version": 2,
         "witnesses": [
           {
-            "action_frame": 21,
+            "action_frame": 13,
             "confidence": "geometry_overlap",
             "hitbox_index": 1,
             "hurtbox_index": 9,
-            "last_seen_ms": 132941,
-            "local_x": 0.46990013122558594,
-            "local_y": 1.188684344291687,
+            "last_seen_ms": 64317,
+            "local_x": 0.4650086224079132,
+            "local_y": 1.1964419588446618,
             "local_z": 0.0,
             "mismatch_count": 0,
-            "overlap": 0.1638968824532155,
+            "overlap": 0.2506757108880858,
             "predicted_touch_last": true,
             "radius": 0.41999998688697815,
-            "samples": 3,
+            "samples": 5,
             "signal": "damage",
             "surface_gap": 0.0,
             "target_char_id": 12,
@@ -7544,19 +7742,19 @@
             "confidence": "geometry_overlap",
             "hitbox_index": 1,
             "hurtbox_index": 7,
-            "last_seen_ms": 132816,
-            "local_x": 0.47609853744506836,
+            "last_seen_ms": 64166,
+            "local_x": 0.47609545826911925,
             "local_y": 1.1872519254684448,
             "local_z": 0.0,
             "mismatch_count": 0,
-            "overlap": 0.32025777934081234,
+            "overlap": 0.34692739581163756,
             "predicted_touch_last": true,
             "radius": 0.41999998688697815,
-            "samples": 1,
+            "samples": 3,
             "signal": "damage",
             "surface_gap": 0.0,
             "target_char_id": 12,
-            "truth": false
+            "truth": true
           },
           {
             "action_frame": 3,
@@ -7581,25 +7779,25 @@
       },
       "display_mode": "ground_ruler",
       "dynamic_sweep": {
-        "frame_count": 4,
+        "frame_count": 2,
         "frames": [
           {
             "frame": 1,
             "root": [
-              0.0,
+              -0.003742694854736328,
               0.0,
               0.0
             ],
             "shapes": [
               [
-                0.3908219337463379,
-                0.6910697221755981,
+                0.4091629981994629,
+                0.7115050554275513,
                 0.0,
                 0.41999998688697815
               ],
               [
-                0.47609853744506836,
-                1.1872519254684448,
+                0.465179443359375,
+                1.2021174430847168,
                 0.0,
                 0.41999998688697815
               ]
@@ -7608,82 +7806,38 @@
           {
             "frame": 2,
             "root": [
-              -0.0037435293197631836,
+              -0.34520578384399414,
               0.0,
               0.0
             ],
             "shapes": [
               [
-                0.40916192531585693,
-                0.7115050554275513,
-                0.0,
-                0.41999998688697815
-              ],
-              [
-                0.4651782512664795,
-                1.2021174430847168,
-                0.0,
-                0.41999998688697815
-              ]
-            ]
-          },
-          {
-            "frame": 3,
-            "root": [
-              -0.0037435293197631836,
-              0.0,
-              0.0
-            ],
-            "shapes": [
-              [
-                0.39548683166503906,
+                0.466219425201416,
                 0.6961058974266052,
                 0.0,
                 0.41999998688697815
               ],
               [
-                0.4736436605453491,
+                0.5443763732910156,
                 1.188684344291687,
-                0.0,
-                0.41999998688697815
-              ]
-            ]
-          },
-          {
-            "frame": 4,
-            "root": [
-              -0.0037435293197631836,
-              0.0,
-              0.0
-            ],
-            "shapes": [
-              [
-                0.39629483222961426,
-                0.6971378326416016,
-                0.0,
-                0.41999998688697815
-              ],
-              [
-                0.4724315404891968,
-                1.1871365308761597,
                 0.0,
                 0.41999998688697815
               ]
             ]
           }
         ],
-        "shape_count": 8,
+        "shape_count": 4,
         "version": 2
       },
       "horizontal_envelope": {
         "active_frame": 1,
-        "advance_at_tip": 0.0,
-        "reach_from_start": 0.8960985243320465,
+        "advance_at_tip": -0.003742694854736328,
+        "reach_from_start": 0.8814367353916168,
         "shape_index": 1,
-        "tip_center_from_active_root": 0.47609853744506836,
-        "tip_center_from_start": 0.47609853744506836,
+        "tip_center_from_active_root": 0.465179443359375,
+        "tip_center_from_start": 0.46143674850463867,
         "tip_radius": 0.41999998688697815,
-        "tip_y_from_start": 1.1872519254684448,
+        "tip_y_from_start": 1.2021174430847168,
         "tip_z_from_start": 0.0,
         "version": 1
       },
@@ -7706,24 +7860,24 @@
       "move_kind": "ground_special",
       "move_name": "Legs C",
       "profile_schema": 5,
-      "reach_from_start": 0.8960985243320465,
+      "reach_from_start": 0.8814367353916168,
       "ruler_geometry_source": "max_horizontal_active_envelope",
       "samples": 1,
-      "tip_center_from_active_root": 0.47609853744506836,
-      "tip_center_from_start": 0.47609853744506836,
+      "tip_center_from_active_root": 0.465179443359375,
+      "tip_center_from_start": 0.46143674850463867,
       "tip_radius": 0.41999998688697815,
-      "tip_y_from_start": 1.1872519254684448,
+      "tip_y_from_start": 1.2021174430847168,
       "tip_z_from_start": 0.0,
-      "updated_ms": 133207,
+      "updated_ms": 64554,
       "vertical_envelope": {
-        "lower_active_frame": 1,
-        "lower_forward_from_start": 0.3908219337463379,
+        "lower_active_frame": 2,
+        "lower_forward_from_start": 0.12101364135742188,
         "lower_radius": 0.41999998688697815,
         "lower_shape_index": 0,
-        "lower_y_from_start": 0.27106973528862,
+        "lower_y_from_start": 0.2761059105396271,
         "lower_z_from_start": 0.0,
-        "upper_active_frame": 2,
-        "upper_forward_from_start": 0.4614347219467163,
+        "upper_active_frame": 1,
+        "upper_forward_from_start": 0.46143674850463867,
         "upper_radius": 0.41999998688697815,
         "upper_shape_index": 1,
         "upper_y_from_start": 1.622117429971695,
@@ -21544,27 +21698,65 @@
       },
       "char_id": 21,
       "contact_audit": {
-        "confirmed_events": 1,
+        "confirmed_events": 19,
         "last_mismatch": true,
         "last_signal": "damage",
-        "last_update_ms": 192285,
+        "last_update_ms": 73943,
         "latest": {
-          "action_frame": 17,
+          "action_frame": 16,
           "hitbox_index": 2,
-          "hurtbox_index": 2,
+          "hurtbox_index": 0,
           "predicted_touch": false,
           "samples": 1,
           "signal": "damage",
-          "surface_gap": 0.3125163032085686,
-          "target_char_id": 19,
+          "surface_gap": 0.4471399456155335,
+          "target_char_id": 12,
           "truth": false,
-          "updated_ms": 192285
+          "updated_ms": 73943
         },
-        "ruler_mismatches": 1,
-        "truth_events": 1,
-        "unresolved_events": 8,
+        "ruler_mismatches": 19,
+        "truth_events": 19,
+        "unresolved_events": 26,
         "version": 2,
         "witnesses": [
+          {
+            "action_frame": 16,
+            "confidence": "nearest_geometry",
+            "hitbox_index": 2,
+            "hurtbox_index": 6,
+            "last_seen_ms": 54263,
+            "local_x": 1.0940654732286932,
+            "local_y": 1.937409007549286,
+            "local_z": 0.0,
+            "mismatch_count": 3,
+            "overlap": 0.0,
+            "predicted_touch_last": false,
+            "radius": 0.23999999463558197,
+            "samples": 3,
+            "signal": "impact",
+            "surface_gap": 0.3218406782612382,
+            "target_char_id": 12,
+            "truth": true
+          },
+          {
+            "action_frame": 16,
+            "confidence": "geometry_overlap",
+            "hitbox_index": 2,
+            "hurtbox_index": 9,
+            "last_seen_ms": 142995,
+            "local_x": 1.2610092163085938,
+            "local_y": 1.9374022483825684,
+            "local_z": 0.0,
+            "mismatch_count": 2,
+            "overlap": 0.028237597615862163,
+            "predicted_touch_last": false,
+            "radius": 0.23999999463558197,
+            "samples": 2,
+            "signal": "damage",
+            "surface_gap": 0.004272800814260657,
+            "target_char_id": 12,
+            "truth": true
+          },
           {
             "action_frame": 17,
             "confidence": "nearest_geometry",
@@ -21582,6 +21774,139 @@
             "signal": "damage",
             "surface_gap": 0.3125163032085686,
             "target_char_id": 19,
+            "truth": false
+          },
+          {
+            "action_frame": 16,
+            "confidence": "nearest_geometry",
+            "hitbox_index": 2,
+            "hurtbox_index": 0,
+            "last_seen_ms": 140515,
+            "local_x": 0.28373098373413086,
+            "local_y": 1.9374022483825684,
+            "local_z": 0.0,
+            "mismatch_count": 1,
+            "overlap": 0.0,
+            "predicted_touch_last": false,
+            "radius": 0.23999999463558197,
+            "samples": 1,
+            "signal": "damage",
+            "surface_gap": 0.4490155183816835,
+            "target_char_id": 12,
+            "truth": false
+          },
+          {
+            "action_frame": 16,
+            "confidence": "nearest_geometry",
+            "hitbox_index": 2,
+            "hurtbox_index": 0,
+            "last_seen_ms": 137396,
+            "local_x": 0.2018594741821289,
+            "local_y": 1.9374022483825684,
+            "local_z": 0.0,
+            "mismatch_count": 1,
+            "overlap": 0.0,
+            "predicted_touch_last": false,
+            "radius": 0.23999999463558197,
+            "samples": 1,
+            "signal": "damage",
+            "surface_gap": 0.4489255849984206,
+            "target_char_id": 12,
+            "truth": false
+          },
+          {
+            "action_frame": 16,
+            "confidence": "nearest_geometry",
+            "hitbox_index": 2,
+            "hurtbox_index": 0,
+            "last_seen_ms": 137327,
+            "local_x": 0.2018594741821289,
+            "local_y": 1.9374022483825684,
+            "local_z": 0.0,
+            "mismatch_count": 1,
+            "overlap": 0.0,
+            "predicted_touch_last": false,
+            "radius": 0.23999999463558197,
+            "samples": 1,
+            "signal": "impact",
+            "surface_gap": 0.4774237202678906,
+            "target_char_id": 12,
+            "truth": false
+          },
+          {
+            "action_frame": 16,
+            "confidence": "nearest_geometry",
+            "hitbox_index": 2,
+            "hurtbox_index": 0,
+            "last_seen_ms": 132828,
+            "local_x": 0.20340347290039062,
+            "local_y": 1.9374022483825684,
+            "local_z": 0.0,
+            "mismatch_count": 1,
+            "overlap": 0.0,
+            "predicted_touch_last": false,
+            "radius": 0.23999999463558197,
+            "samples": 1,
+            "signal": "damage",
+            "surface_gap": 0.4490011285499509,
+            "target_char_id": 12,
+            "truth": false
+          },
+          {
+            "action_frame": 16,
+            "confidence": "nearest_geometry",
+            "hitbox_index": 2,
+            "hurtbox_index": 0,
+            "last_seen_ms": 132795,
+            "local_x": 0.20340347290039062,
+            "local_y": 1.9374022483825684,
+            "local_z": 0.0,
+            "mismatch_count": 1,
+            "overlap": 0.0,
+            "predicted_touch_last": false,
+            "radius": 0.23999999463558197,
+            "samples": 1,
+            "signal": "impact",
+            "surface_gap": 0.4774879622057948,
+            "target_char_id": 12,
+            "truth": false
+          },
+          {
+            "action_frame": 16,
+            "confidence": "nearest_geometry",
+            "hitbox_index": 2,
+            "hurtbox_index": 0,
+            "last_seen_ms": 129641,
+            "local_x": 0.26494932174682617,
+            "local_y": 1.9374022483825684,
+            "local_z": 0.0,
+            "mismatch_count": 1,
+            "overlap": 0.0,
+            "predicted_touch_last": false,
+            "radius": 0.23999999463558197,
+            "samples": 1,
+            "signal": "damage",
+            "surface_gap": 0.44000446456097253,
+            "target_char_id": 12,
+            "truth": false
+          },
+          {
+            "action_frame": 16,
+            "confidence": "nearest_geometry",
+            "hitbox_index": 2,
+            "hurtbox_index": 0,
+            "last_seen_ms": 129593,
+            "local_x": 0.26494932174682617,
+            "local_y": 1.9374022483825684,
+            "local_z": 0.0,
+            "mismatch_count": 1,
+            "overlap": 0.0,
+            "predicted_touch_last": false,
+            "radius": 0.23999999463558197,
+            "samples": 1,
+            "signal": "impact",
+            "surface_gap": 0.4474657659941432,
+            "target_char_id": 12,
             "truth": false
           }
         ]
@@ -21661,7 +21986,7 @@
       "tip_radius": 0.23999999463558197,
       "tip_y_from_start": 2.2849340438842773,
       "tip_z_from_start": 0.0,
-      "updated_ms": 192285,
+      "updated_ms": 73943,
       "vertical_envelope": {
         "lower_active_frame": 17,
         "lower_forward_from_start": 2.272359609603882,
@@ -21690,27 +22015,46 @@
       },
       "char_id": 21,
       "contact_audit": {
-        "confirmed_events": 11,
+        "confirmed_events": 35,
         "last_mismatch": false,
-        "last_signal": "impact",
-        "last_update_ms": 547501,
+        "last_signal": "damage",
+        "last_update_ms": 73503,
         "latest": {
           "action_frame": 11,
           "hitbox_index": 1,
-          "hurtbox_index": 11,
+          "hurtbox_index": 10,
           "predicted_touch": true,
-          "samples": 3,
-          "signal": "impact",
-          "surface_gap": 0.5391276924711284,
-          "target_char_id": 19,
+          "samples": 20,
+          "signal": "damage",
+          "surface_gap": 0.0,
+          "target_char_id": 12,
           "truth": true,
-          "updated_ms": 547501
+          "updated_ms": 73503
         },
         "ruler_mismatches": 0,
-        "truth_events": 11,
+        "truth_events": 35,
         "unresolved_events": 4,
         "version": 2,
         "witnesses": [
+          {
+            "action_frame": 11,
+            "confidence": "geometry_overlap",
+            "hitbox_index": 1,
+            "hurtbox_index": 10,
+            "last_seen_ms": 73503,
+            "local_x": 0.7418193184410429,
+            "local_y": 0.22058159112930298,
+            "local_z": 2.4549282541673663e-05,
+            "mismatch_count": 0,
+            "overlap": 0.17613005455258518,
+            "predicted_touch_last": true,
+            "radius": 0.25,
+            "samples": 20,
+            "signal": "damage",
+            "surface_gap": 0.005231090580212698,
+            "target_char_id": 12,
+            "truth": true
+          },
           {
             "action_frame": 11,
             "confidence": "geometry_overlap",
@@ -21728,6 +22072,25 @@
             "signal": "damage",
             "surface_gap": 0.16590173855884227,
             "target_char_id": 19,
+            "truth": true
+          },
+          {
+            "action_frame": 11,
+            "confidence": "nearest_geometry",
+            "hitbox_index": 1,
+            "hurtbox_index": 9,
+            "last_seen_ms": 4935,
+            "local_x": 0.8141415544450283,
+            "local_y": 0.22053000330924988,
+            "local_z": 3.083944320678711e-05,
+            "mismatch_count": 0,
+            "overlap": 0.07362640448419253,
+            "predicted_touch_last": true,
+            "radius": 0.25,
+            "samples": 4,
+            "signal": "damage",
+            "surface_gap": 0.11909362913365899,
+            "target_char_id": 12,
             "truth": true
           },
           {
@@ -21826,7 +22189,7 @@
       "tip_radius": 0.25,
       "tip_y_from_start": 0.11062248051166534,
       "tip_z_from_start": 4.744529360323213e-05,
-      "updated_ms": 547501,
+      "updated_ms": 73503,
       "vertical_envelope": {
         "lower_active_frame": 14,
         "lower_forward_from_start": 0.011632680892944336,
@@ -21958,24 +22321,24 @@
       },
       "char_id": 21,
       "contact_audit": {
-        "confirmed_events": 10,
+        "confirmed_events": 25,
         "last_mismatch": true,
         "last_signal": "damage",
-        "last_update_ms": 539433,
+        "last_update_ms": 74563,
         "latest": {
           "action_frame": 16,
           "hitbox_index": 2,
-          "hurtbox_index": 2,
+          "hurtbox_index": 14,
           "predicted_touch": false,
-          "samples": 3,
+          "samples": 2,
           "signal": "damage",
           "surface_gap": 0.0,
-          "target_char_id": 19,
+          "target_char_id": 12,
           "truth": true,
-          "updated_ms": 539433
+          "updated_ms": 74563
         },
-        "ruler_mismatches": 10,
-        "truth_events": 10,
+        "ruler_mismatches": 25,
+        "truth_events": 25,
         "unresolved_events": 4,
         "version": 2,
         "witnesses": [
@@ -22015,6 +22378,44 @@
             "signal": "impact",
             "surface_gap": 0.0,
             "target_char_id": 19,
+            "truth": true
+          },
+          {
+            "action_frame": 16,
+            "confidence": "geometry_overlap",
+            "hitbox_index": 2,
+            "hurtbox_index": 14,
+            "last_seen_ms": 74563,
+            "local_x": 0.5126171588897706,
+            "local_y": 1.0276434421539307,
+            "local_z": 0.0,
+            "mismatch_count": 2,
+            "overlap": 0.4070594002224609,
+            "predicted_touch_last": false,
+            "radius": 0.23999999463558197,
+            "samples": 2,
+            "signal": "damage",
+            "surface_gap": 0.0,
+            "target_char_id": 12,
+            "truth": true
+          },
+          {
+            "action_frame": 16,
+            "confidence": "geometry_overlap",
+            "hitbox_index": 1,
+            "hurtbox_index": 2,
+            "last_seen_ms": 74479,
+            "local_x": 0.8123350620269776,
+            "local_y": 1.0200608968734741,
+            "local_z": 0.0,
+            "mismatch_count": 2,
+            "overlap": 0.48589149661876085,
+            "predicted_touch_last": false,
+            "radius": 0.23999999463558197,
+            "samples": 2,
+            "signal": "impact",
+            "surface_gap": 0.0,
+            "target_char_id": 12,
             "truth": true
           },
           {
@@ -22096,20 +22497,39 @@
           {
             "action_frame": 16,
             "confidence": "geometry_overlap",
-            "hitbox_index": 0,
-            "hurtbox_index": 1,
-            "last_seen_ms": 110317,
-            "local_x": 1.224902629852295,
-            "local_y": 1.012478232383728,
+            "hitbox_index": 2,
+            "hurtbox_index": 8,
+            "last_seen_ms": 144234,
+            "local_x": 0.5807290077209473,
+            "local_y": 1.0276434421539307,
             "local_z": 0.0,
             "mismatch_count": 1,
-            "overlap": 0.2885486232124542,
+            "overlap": 0.48561328357020483,
+            "predicted_touch_last": false,
+            "radius": 0.23999999463558197,
+            "samples": 1,
+            "signal": "damage",
+            "surface_gap": 0.0,
+            "target_char_id": 12,
+            "truth": false
+          },
+          {
+            "action_frame": 16,
+            "confidence": "geometry_overlap",
+            "hitbox_index": 2,
+            "hurtbox_index": 7,
+            "last_seen_ms": 144124,
+            "local_x": 0.5807290077209473,
+            "local_y": 1.0276434421539307,
+            "local_z": 0.0,
+            "mismatch_count": 1,
+            "overlap": 0.34468220804644945,
             "predicted_touch_last": false,
             "radius": 0.23999999463558197,
             "samples": 1,
             "signal": "impact",
             "surface_gap": 0.0,
-            "target_char_id": 19,
+            "target_char_id": 12,
             "truth": false
           }
         ]
@@ -22217,7 +22637,7 @@
       "tip_radius": 0.23999999463558197,
       "tip_y_from_start": 0.9814017415046692,
       "tip_z_from_start": 4.744529360323213e-05,
-      "updated_ms": 539433,
+      "updated_ms": 74563,
       "vertical_envelope": {
         "lower_active_frame": 19,
         "lower_forward_from_start": 3.129758834838867,
@@ -22439,27 +22859,46 @@
       },
       "char_id": 21,
       "contact_audit": {
-        "confirmed_events": 4,
-        "last_mismatch": false,
+        "confirmed_events": 6,
+        "last_mismatch": true,
         "last_signal": "damage",
-        "last_update_ms": 89876,
+        "last_update_ms": 39375,
         "latest": {
-          "action_frame": 8,
-          "hitbox_index": 0,
-          "hurtbox_index": 9,
-          "predicted_touch": true,
-          "samples": 1,
+          "action_frame": 7,
+          "hitbox_index": 1,
+          "hurtbox_index": 8,
+          "predicted_touch": false,
+          "samples": 2,
           "signal": "damage",
-          "surface_gap": 0.10264216688486594,
+          "surface_gap": 0.0,
           "target_char_id": 12,
-          "truth": false,
-          "updated_ms": 89876
+          "truth": true,
+          "updated_ms": 39375
         },
-        "ruler_mismatches": 2,
-        "truth_events": 4,
+        "ruler_mismatches": 4,
+        "truth_events": 6,
         "unresolved_events": 0,
         "version": 2,
         "witnesses": [
+          {
+            "action_frame": 7,
+            "confidence": "geometry_overlap",
+            "hitbox_index": 1,
+            "hurtbox_index": 8,
+            "last_seen_ms": 39375,
+            "local_x": 0.7263855785131454,
+            "local_y": 1.7310028076171875,
+            "local_z": 0.0,
+            "mismatch_count": 2,
+            "overlap": 0.43227053464362,
+            "predicted_touch_last": false,
+            "radius": 0.25,
+            "samples": 2,
+            "signal": "damage",
+            "surface_gap": 0.0,
+            "target_char_id": 12,
+            "truth": true
+          },
           {
             "action_frame": 9,
             "confidence": "nearest_geometry",
@@ -22629,7 +23068,7 @@
       "tip_radius": 0.25,
       "tip_y_from_start": 2.6910834312438965,
       "tip_z_from_start": 0.0,
-      "updated_ms": 89876,
+      "updated_ms": 39375,
       "vertical_envelope": {
         "lower_active_frame": 7,
         "lower_forward_from_start": 0.8391633033752441,
@@ -22878,7 +23317,7 @@
         },
         "ruler_mismatches": 1,
         "truth_events": 1,
-        "unresolved_events": 0,
+        "unresolved_events": 1,
         "version": 2,
         "witnesses": [
           {
@@ -23136,7 +23575,7 @@
       "vertical_geometry_source": "full_active_envelope"
     },
     "21:304": {
-      "advance_at_tip": 0.548481822013855,
+      "advance_at_tip": 0.38983869552612305,
       "anchor": "fighter_root",
       "calibration": {
         "false_negative_hits": 0,
@@ -23146,24 +23585,24 @@
       },
       "char_id": 21,
       "contact_audit": {
-        "confirmed_events": 2,
+        "confirmed_events": 3,
         "last_mismatch": false,
         "last_signal": "damage",
-        "last_update_ms": 201522,
+        "last_update_ms": 68373,
         "latest": {
           "action_frame": 21,
           "hitbox_index": 1,
-          "hurtbox_index": 2,
+          "hurtbox_index": 14,
           "predicted_touch": true,
           "samples": 1,
           "signal": "damage",
           "surface_gap": 0.0,
-          "target_char_id": 19,
+          "target_char_id": 12,
           "truth": false,
-          "updated_ms": 201522
+          "updated_ms": 68373
         },
         "ruler_mismatches": 0,
-        "truth_events": 2,
+        "truth_events": 3,
         "unresolved_events": 0,
         "version": 2,
         "witnesses": [
@@ -23204,6 +23643,25 @@
             "surface_gap": 0.04203876462309053,
             "target_char_id": 19,
             "truth": false
+          },
+          {
+            "action_frame": 21,
+            "confidence": "geometry_overlap",
+            "hitbox_index": 1,
+            "hurtbox_index": 14,
+            "last_seen_ms": 68373,
+            "local_x": 0.46894121170043945,
+            "local_y": 0.9274078607559204,
+            "local_z": 4.744529724121094e-05,
+            "mismatch_count": 0,
+            "overlap": 0.3067948701353783,
+            "predicted_touch_last": true,
+            "radius": 0.29999998211860657,
+            "samples": 1,
+            "signal": "damage",
+            "surface_gap": 0.0,
+            "target_char_id": 12,
+            "truth": false
           }
         ]
       },
@@ -23212,27 +23670,27 @@
         "frame_count": 1,
         "frames": [
           {
-            "frame": 21,
+            "frame": 1,
             "root": [
-              0.548481822013855,
+              0.38983869552612305,
               0.0,
-              -4.744529360323213e-05
+              3.637978807091713e-12
             ],
             "shapes": [
               [
-                -0.10809206962585449,
+                0.007976531982421875,
                 1.1592398881912231,
                 4.744529360323213e-05,
                 0.2199999988079071
               ],
               [
-                -0.036966681480407715,
+                0.0791025161743164,
                 0.9274078607559204,
                 4.744529360323213e-05,
                 0.29999998211860657
               ],
               [
-                -0.2440716028213501,
+                -0.12800312042236328,
                 0.2772466540336609,
                 4.744529360323213e-05,
                 0.22999998927116394
@@ -23244,15 +23702,15 @@
         "version": 2
       },
       "horizontal_envelope": {
-        "active_frame": 21,
-        "advance_at_tip": 0.548481822013855,
-        "reach_from_start": 0.8115151226520538,
+        "active_frame": 1,
+        "advance_at_tip": 0.38983869552612305,
+        "reach_from_start": 0.768941193819046,
         "shape_index": 1,
-        "tip_center_from_active_root": -0.036966681480407715,
-        "tip_center_from_start": 0.5115151405334473,
+        "tip_center_from_active_root": 0.0791025161743164,
+        "tip_center_from_start": 0.46894121170043945,
         "tip_radius": 0.29999998211860657,
         "tip_y_from_start": 0.9274078607559204,
-        "tip_z_from_start": 0.0,
+        "tip_z_from_start": 4.744529724121094e-05,
         "version": 1
       },
       "last_sample": {
@@ -23274,34 +23732,34 @@
       "move_kind": "ground_special",
       "move_name": "Slam A",
       "profile_schema": 5,
-      "reach_from_start": 0.8115151226520538,
+      "reach_from_start": 0.768941193819046,
       "ruler_geometry_source": "max_horizontal_active_envelope",
       "samples": 1,
-      "tip_center_from_active_root": -0.036966681480407715,
-      "tip_center_from_start": 0.5115151405334473,
+      "tip_center_from_active_root": 0.0791025161743164,
+      "tip_center_from_start": 0.46894121170043945,
       "tip_radius": 0.29999998211860657,
       "tip_y_from_start": 0.9274078607559204,
-      "tip_z_from_start": 0.0,
-      "updated_ms": 201522,
+      "tip_z_from_start": 4.744529724121094e-05,
+      "updated_ms": 69329,
       "vertical_envelope": {
-        "lower_active_frame": 21,
-        "lower_forward_from_start": 0.3044102191925049,
+        "lower_active_frame": 1,
+        "lower_forward_from_start": 0.26183557510375977,
         "lower_radius": 0.22999998927116394,
         "lower_shape_index": 2,
         "lower_y_from_start": 0.04724666476249695,
-        "lower_z_from_start": 0.0,
-        "upper_active_frame": 21,
-        "upper_forward_from_start": 0.4403897523880005,
+        "lower_z_from_start": 4.744529724121094e-05,
+        "upper_active_frame": 1,
+        "upper_forward_from_start": 0.3978152275085449,
         "upper_radius": 0.2199999988079071,
         "upper_shape_index": 0,
         "upper_y_from_start": 1.3792398869991302,
-        "upper_z_from_start": 0.0,
+        "upper_z_from_start": 4.744529724121094e-05,
         "version": 1
       },
       "vertical_geometry_source": "full_active_envelope"
     },
     "21:305": {
-      "advance_at_tip": 1.0925630331039429,
+      "advance_at_tip": 1.004868745803833,
       "anchor": "fighter_root",
       "calibration": {
         "false_negative_hits": 0,
@@ -23311,24 +23769,24 @@
       },
       "char_id": 21,
       "contact_audit": {
-        "confirmed_events": 25,
+        "confirmed_events": 27,
         "last_mismatch": false,
-        "last_signal": "impact",
-        "last_update_ms": 37767,
+        "last_signal": "damage",
+        "last_update_ms": 63634,
         "latest": {
           "action_frame": 25,
           "hitbox_index": 1,
           "hurtbox_index": 14,
           "predicted_touch": true,
-          "samples": 6,
-          "signal": "impact",
+          "samples": 7,
+          "signal": "damage",
           "surface_gap": 0.0,
           "target_char_id": 12,
           "truth": true,
-          "updated_ms": 37767
+          "updated_ms": 63634
         },
         "ruler_mismatches": 8,
-        "truth_events": 25,
+        "truth_events": 27,
         "unresolved_events": 0,
         "version": 2,
         "witnesses": [
@@ -23337,16 +23795,16 @@
             "confidence": "geometry_overlap",
             "hitbox_index": 1,
             "hurtbox_index": 14,
-            "last_seen_ms": 37767,
-            "local_x": 1.0700466970277995,
+            "last_seen_ms": 63634,
+            "local_x": 1.0762437562930147,
             "local_y": 0.9274078607559204,
-            "local_z": 1.0793805122375487e-05,
+            "local_z": 2.3621827363967894e-05,
             "mismatch_count": 1,
-            "overlap": 0.14464318306409754,
+            "overlap": 0.1796915410733318,
             "predicted_touch_last": true,
             "radius": 0.29999998211860657,
-            "samples": 6,
-            "signal": "impact",
+            "samples": 7,
+            "signal": "damage",
             "surface_gap": 0.0,
             "target_char_id": 12,
             "truth": true
@@ -23432,15 +23890,15 @@
             "confidence": "geometry_overlap",
             "hitbox_index": 1,
             "hurtbox_index": 9,
-            "last_seen_ms": 26924,
-            "local_x": 1.049667575210333,
+            "last_seen_ms": 6590,
+            "local_x": 1.0520529844984414,
             "local_y": 0.9274078607559204,
-            "local_z": 0.0,
+            "local_z": 1.6605854034423826e-05,
             "mismatch_count": 0,
-            "overlap": 0.29622902317517763,
+            "overlap": 0.2959967948167084,
             "predicted_touch_last": true,
             "radius": 0.29999998211860657,
-            "samples": 2,
+            "samples": 3,
             "signal": "damage",
             "surface_gap": 0.0,
             "target_char_id": 12,
@@ -23526,50 +23984,78 @@
       },
       "display_mode": "ground_ruler",
       "dynamic_sweep": {
-        "frame_count": 1,
+        "frame_count": 2,
         "frames": [
           {
             "frame": 1,
             "root": [
-              1.0925630331039429,
+              1.1138556003570557,
               0.0,
-              -4.744529360323213e-05
+              3.637978807091713e-12
             ],
             "shapes": [
               [
-                -0.10720562934875488,
+                -0.09722900390625,
                 1.1592398881912231,
                 4.744529360323213e-05,
                 0.2199999988079071
               ],
               [
-                -0.036080241203308105,
+                -0.02610301971435547,
                 0.9274078607559204,
                 4.744529360323213e-05,
                 0.29999998211860657
               ],
               [
-                -0.2431851625442505,
+                -0.23320865631103516,
                 0.2772466540336609,
+                4.744529360323213e-05,
+                0.22999998927116394
+              ]
+            ]
+          },
+          {
+            "frame": 2,
+            "root": [
+              1.004868745803833,
+              0.0,
+              3.637978807091713e-12
+            ],
+            "shapes": [
+              [
+                0.3732881546020508,
+                1.2447612285614014,
+                4.744529360323213e-05,
+                0.2199999988079071
+              ],
+              [
+                0.3399362564086914,
+                1.0045846700668335,
+                4.744529360323213e-05,
+                0.29999998211860657
+              ],
+              [
+                0.24737787246704102,
+                0.3171002268791199,
                 4.744529360323213e-05,
                 0.22999998927116394
               ]
             ]
           }
         ],
-        "shape_count": 3,
+        "shape_count": 6,
         "version": 2
       },
       "horizontal_envelope": {
-        "active_frame": 1,
-        "advance_at_tip": 1.0925630331039429,
-        "reach_from_start": 1.3564827740192413,
+        "active_frame": 2,
+        "advance_at_tip": 1.004868745803833,
+        "reach_from_start": 1.644804984331131,
         "shape_index": 1,
-        "tip_center_from_active_root": -0.036080241203308105,
-        "tip_center_from_start": 1.0564827919006348,
+        "tip_center_from_active_root": 0.3399362564086914,
+        "tip_center_from_start": 1.3448050022125244,
         "tip_radius": 0.29999998211860657,
-        "tip_y_from_start": 0.9274078607559204,
-        "tip_z_from_start": 0.0,
+        "tip_y_from_start": 1.0045846700668335,
+        "tip_z_from_start": 4.744529724121094e-05,
         "version": 1
       },
       "last_sample": {
@@ -23591,34 +24077,324 @@
       "move_kind": "ground_special",
       "move_name": "Slam B",
       "profile_schema": 5,
-      "reach_from_start": 1.3564827740192413,
+      "reach_from_start": 1.644804984331131,
       "ruler_geometry_source": "max_horizontal_active_envelope",
       "samples": 1,
-      "tip_center_from_active_root": -0.036080241203308105,
-      "tip_center_from_start": 1.0564827919006348,
+      "tip_center_from_active_root": 0.3399362564086914,
+      "tip_center_from_start": 1.3448050022125244,
       "tip_radius": 0.29999998211860657,
-      "tip_y_from_start": 0.9274078607559204,
-      "tip_z_from_start": 0.0,
-      "updated_ms": 38004,
+      "tip_y_from_start": 1.0045846700668335,
+      "tip_z_from_start": 4.744529724121094e-05,
+      "updated_ms": 64545,
       "vertical_envelope": {
         "lower_active_frame": 1,
-        "lower_forward_from_start": 0.8493778705596924,
+        "lower_forward_from_start": 0.8806469440460205,
+        "lower_radius": 0.22999998927116394,
+        "lower_shape_index": 2,
+        "lower_y_from_start": 0.04724666476249695,
+        "lower_z_from_start": 4.744529724121094e-05,
+        "upper_active_frame": 2,
+        "upper_forward_from_start": 1.3781569004058838,
+        "upper_radius": 0.2199999988079071,
+        "upper_shape_index": 0,
+        "upper_y_from_start": 1.4647612273693085,
+        "upper_z_from_start": 4.744529724121094e-05,
+        "version": 1
+      },
+      "vertical_geometry_source": "full_active_envelope"
+    },
+    "21:306": {
+      "advance_at_tip": 0.056177616119384766,
+      "anchor": "fighter_root",
+      "calibration": {
+        "false_negative_hits": 0,
+        "false_positive_adjustments": 0,
+        "false_positive_streak": 0,
+        "pips": 0
+      },
+      "char_id": 21,
+      "display_mode": "ground_ruler",
+      "dynamic_sweep": {
+        "frame_count": 2,
+        "frames": [
+          {
+            "frame": 1,
+            "root": [
+              0.16466903686523438,
+              0.0,
+              -4.744529360323213e-05
+            ],
+            "shapes": [
+              [
+                0.48702430725097656,
+                1.1592398881912231,
+                4.744529360323213e-05,
+                0.2199999988079071
+              ],
+              [
+                0.5581493377685547,
+                0.9274078607559204,
+                4.744529360323213e-05,
+                0.29999998211860657
+              ],
+              [
+                0.3510446548461914,
+                0.2772466540336609,
+                4.744529360323213e-05,
+                0.22999998927116394
+              ]
+            ]
+          },
+          {
+            "frame": 2,
+            "root": [
+              0.056177616119384766,
+              0.0,
+              -4.744529360323213e-05
+            ],
+            "shapes": [
+              [
+                0.7357497215270996,
+                1.2447612285614014,
+                4.744529360323213e-05,
+                0.2199999988079071
+              ],
+              [
+                0.7023978233337402,
+                1.0045846700668335,
+                4.744529360323213e-05,
+                0.29999998211860657
+              ],
+              [
+                0.6098380088806152,
+                0.3171002268791199,
+                4.744529360323213e-05,
+                0.22999998927116394
+              ]
+            ]
+          }
+        ],
+        "shape_count": 6,
+        "version": 2
+      },
+      "horizontal_envelope": {
+        "active_frame": 2,
+        "advance_at_tip": 0.056177616119384766,
+        "reach_from_start": 1.0585754215717316,
+        "shape_index": 1,
+        "tip_center_from_active_root": 0.7023978233337402,
+        "tip_center_from_start": 0.758575439453125,
+        "tip_radius": 0.29999998211860657,
+        "tip_y_from_start": 1.0045846700668335,
+        "tip_z_from_start": 0.0,
+        "version": 1
+      },
+      "last_sample": {
+        "active_root": [
+          7.6695380210876465,
+          0.0,
+          -4.744529360323213e-05
+        ],
+        "advance_at_tip": 0.056177616119384766,
+        "reach_from_start": 1.0585754215717316,
+        "start_root": [
+          7.613360404968262,
+          0.0,
+          0.0
+        ],
+        "tip_center_from_active_root": 0.7023978233337402
+      },
+      "move_id": 306,
+      "move_kind": "ground_special",
+      "move_name": "Slam C",
+      "profile_schema": 5,
+      "reach_from_start": 1.0585754215717316,
+      "ruler_geometry_source": "max_horizontal_active_envelope",
+      "samples": 1,
+      "tip_center_from_active_root": 0.7023978233337402,
+      "tip_center_from_start": 0.758575439453125,
+      "tip_radius": 0.29999998211860657,
+      "tip_y_from_start": 1.0045846700668335,
+      "tip_z_from_start": 0.0,
+      "updated_ms": 76128,
+      "vertical_envelope": {
+        "lower_active_frame": 1,
+        "lower_forward_from_start": 0.5157136917114258,
         "lower_radius": 0.22999998927116394,
         "lower_shape_index": 2,
         "lower_y_from_start": 0.04724666476249695,
         "lower_z_from_start": 0.0,
-        "upper_active_frame": 1,
-        "upper_forward_from_start": 0.985357403755188,
+        "upper_active_frame": 2,
+        "upper_forward_from_start": 0.7919273376464844,
         "upper_radius": 0.2199999988079071,
         "upper_shape_index": 0,
-        "upper_y_from_start": 1.3792398869991302,
+        "upper_y_from_start": 1.4647612273693085,
         "upper_z_from_start": 0.0,
         "version": 1
       },
       "vertical_geometry_source": "full_active_envelope"
     },
+    "21:309": {
+      "advance_at_tip": 1.1249141693115234,
+      "anchor": "fighter_root",
+      "calibration": {
+        "false_negative_hits": 0,
+        "false_positive_adjustments": 0,
+        "false_positive_streak": 0,
+        "pips": 0
+      },
+      "char_id": 21,
+      "display_mode": "ground_ruler",
+      "dynamic_sweep": {
+        "frame_count": 3,
+        "frames": [
+          {
+            "frame": 1,
+            "root": [
+              1.1249141693115234,
+              0.0,
+              0.0
+            ],
+            "shapes": [
+              [
+                0.19605255126953125,
+                2.460747718811035,
+                4.744529724121094e-05,
+                0.23999999463558197
+              ],
+              [
+                0.34140777587890625,
+                2.1987454891204834,
+                4.744529724121094e-05,
+                0.23999999463558197
+              ],
+              [
+                0.48676300048828125,
+                1.9367430210113525,
+                4.744529724121094e-05,
+                0.23999999463558197
+              ]
+            ]
+          },
+          {
+            "frame": 2,
+            "root": [
+              1.1249141693115234,
+              0.0,
+              0.0
+            ],
+            "shapes": [
+              [
+                0.19605255126953125,
+                2.460747718811035,
+                4.744529724121094e-05,
+                0.23999999463558197
+              ],
+              [
+                0.34140777587890625,
+                2.1987454891204834,
+                4.744529724121094e-05,
+                0.23999999463558197
+              ],
+              [
+                0.48676300048828125,
+                1.9367430210113525,
+                4.744529724121094e-05,
+                0.23999999463558197
+              ]
+            ]
+          },
+          {
+            "frame": 3,
+            "root": [
+              1.1249141693115234,
+              0.0,
+              0.0
+            ],
+            "shapes": [
+              [
+                1.408071517944336,
+                -0.24533817172050476,
+                4.744529724121094e-05,
+                0.23999999463558197
+              ],
+              [
+                1.1206817626953125,
+                -0.16175800561904907,
+                4.744529724121094e-05,
+                0.23999999463558197
+              ],
+              [
+                0.8332920074462891,
+                -0.07817781716585159,
+                4.744529724121094e-05,
+                0.23999999463558197
+              ]
+            ]
+          }
+        ],
+        "shape_count": 9,
+        "version": 2
+      },
+      "horizontal_envelope": {
+        "active_frame": 3,
+        "advance_at_tip": 1.1249141693115234,
+        "reach_from_start": 2.7729856818914413,
+        "shape_index": 0,
+        "tip_center_from_active_root": 1.408071517944336,
+        "tip_center_from_start": 2.5329856872558594,
+        "tip_radius": 0.23999999463558197,
+        "tip_y_from_start": -0.24533817172050476,
+        "tip_z_from_start": 4.744529724121094e-05,
+        "version": 1
+      },
+      "last_sample": {
+        "active_root": [
+          8.420000076293945,
+          0.0,
+          -4.744529724121094e-05
+        ],
+        "advance_at_tip": 1.1249141693115234,
+        "reach_from_start": 3.298309549689293,
+        "start_root": [
+          7.295085906982422,
+          0.0,
+          -4.744529724121094e-05
+        ],
+        "tip_center_from_active_root": 1.9333953857421875
+      },
+      "move_id": 309,
+      "move_kind": "ground_special",
+      "move_name": "Overhead Splitter C",
+      "profile_schema": 5,
+      "reach_from_start": 2.7729856818914413,
+      "ruler_geometry_source": "max_horizontal_active_envelope",
+      "samples": 1,
+      "tip_center_from_active_root": 1.408071517944336,
+      "tip_center_from_start": 2.5329856872558594,
+      "tip_radius": 0.23999999463558197,
+      "tip_y_from_start": -0.24533817172050476,
+      "tip_z_from_start": 4.744529724121094e-05,
+      "updated_ms": 72479,
+      "vertical_envelope": {
+        "lower_active_frame": 3,
+        "lower_forward_from_start": 2.5329856872558594,
+        "lower_radius": 0.23999999463558197,
+        "lower_shape_index": 0,
+        "lower_y_from_start": -0.48533816635608673,
+        "lower_z_from_start": 4.744529724121094e-05,
+        "upper_active_frame": 1,
+        "upper_forward_from_start": 1.3209667205810547,
+        "upper_radius": 0.23999999463558197,
+        "upper_shape_index": 0,
+        "upper_y_from_start": 2.700747713446617,
+        "upper_z_from_start": 4.744529724121094e-05,
+        "version": 1
+      },
+      "vertical_geometry_source": "full_active_envelope"
+    },
     "21:314": {
-      "advance_at_tip": 0.9080843925476074,
+      "advance_at_tip": 1.4843719601631165,
       "anchor": "fighter_root",
       "calibration": {
         "false_negative_hits": 0,
@@ -23628,25 +24404,25 @@
       },
       "char_id": 21,
       "contact_audit": {
-        "confirmed_events": 12,
+        "confirmed_events": 21,
         "last_mismatch": false,
-        "last_signal": "impact",
-        "last_update_ms": 73598,
+        "last_signal": "damage",
+        "last_update_ms": 55214,
         "latest": {
           "action_frame": 5,
           "hitbox_index": 2,
           "hurtbox_index": 9,
           "predicted_touch": true,
-          "samples": 6,
-          "signal": "impact",
+          "samples": 14,
+          "signal": "damage",
           "surface_gap": 0.0,
           "target_char_id": 12,
           "truth": true,
-          "updated_ms": 73598
+          "updated_ms": 55214
         },
-        "ruler_mismatches": 8,
-        "truth_events": 12,
-        "unresolved_events": 17,
+        "ruler_mismatches": 11,
+        "truth_events": 21,
+        "unresolved_events": 20,
         "version": 2,
         "witnesses": [
           {
@@ -23654,17 +24430,17 @@
             "confidence": "geometry_overlap",
             "hitbox_index": 2,
             "hurtbox_index": 9,
-            "last_seen_ms": 73598,
-            "local_x": 0.6153232382900454,
-            "local_y": 0.3256492650794424,
-            "local_z": 1.9570102766156195e-05,
-            "mismatch_count": 3,
-            "overlap": 0.019497182782995125,
+            "last_seen_ms": 55214,
+            "local_x": 0.6431893929101294,
+            "local_y": 0.3256496025178812,
+            "local_z": 2.3372850329326746e-05,
+            "mismatch_count": 6,
+            "overlap": 0.027920177941436673,
             "predicted_touch_last": true,
             "radius": 0.23999999463558197,
-            "samples": 6,
-            "signal": "impact",
-            "surface_gap": 0.04989913373562679,
+            "samples": 14,
+            "signal": "damage",
+            "surface_gap": 0.028858221467176124,
             "target_char_id": 12,
             "truth": true
           },
@@ -23673,17 +24449,17 @@
             "confidence": "geometry_overlap",
             "hitbox_index": 2,
             "hurtbox_index": 10,
-            "last_seen_ms": 19683,
-            "local_x": 0.600995085066557,
+            "last_seen_ms": 111217,
+            "local_x": 0.6092753071853518,
             "local_y": 0.32565006613731384,
-            "local_z": 8.46928209066391e-06,
+            "local_z": 2.2110887393355368e-05,
             "mismatch_count": 4,
-            "overlap": 0.19648511772501645,
+            "overlap": 0.14985603033441544,
             "predicted_touch_last": true,
             "radius": 0.23999999463558197,
-            "samples": 5,
+            "samples": 6,
             "signal": "impact",
-            "surface_gap": 0.03555697545564589,
+            "surface_gap": 0.02311203404616983,
             "target_char_id": 12,
             "truth": true
           },
@@ -23710,49 +24486,77 @@
       },
       "display_mode": "ground_ruler",
       "dynamic_sweep": {
-        "frame_count": 1,
+        "frame_count": 2,
         "frames": [
           {
             "frame": 1,
             "root": [
-              0.9080843925476074,
+              0.8828094601631165,
               0.0,
               0.0
             ],
             "shapes": [
               [
-                -0.506894588470459,
-                0.11114931106567383,
+                -0.5112200975418091,
+                0.11114805936813354,
                 4.744529724121094e-05,
                 0.23999999463558197
               ],
               [
-                -0.34175634384155273,
-                0.21839967370033264,
+                -0.34608161449432373,
+                0.21839842200279236,
                 4.744529724121094e-05,
                 0.23999999463558197
               ],
               [
-                -0.17661786079406738,
-                0.32565006613731384,
+                -0.18094325065612793,
+                0.32564881443977356,
+                4.744529724121094e-05,
+                0.23999999463558197
+              ]
+            ]
+          },
+          {
+            "frame": 2,
+            "root": [
+              1.4843719601631165,
+              0.0,
+              0.0
+            ],
+            "shapes": [
+              [
+                1.3066718578338623,
+                0.6099501848220825,
+                4.744529724121094e-05,
+                0.23999999463558197
+              ],
+              [
+                1.0758895874023438,
+                0.6944836974143982,
+                4.744529724121094e-05,
+                0.23999999463558197
+              ],
+              [
+                0.8451073169708252,
+                0.7790172696113586,
                 4.744529724121094e-05,
                 0.23999999463558197
               ]
             ]
           }
         ],
-        "shape_count": 3,
+        "shape_count": 6,
         "version": 2
       },
       "horizontal_envelope": {
-        "active_frame": 1,
-        "advance_at_tip": 0.9080843925476074,
-        "reach_from_start": 0.971466526389122,
-        "shape_index": 2,
-        "tip_center_from_active_root": -0.17661786079406738,
-        "tip_center_from_start": 0.73146653175354,
+        "active_frame": 2,
+        "advance_at_tip": 1.4843719601631165,
+        "reach_from_start": 3.0310438126325607,
+        "shape_index": 0,
+        "tip_center_from_active_root": 1.3066718578338623,
+        "tip_center_from_start": 2.7910438179969788,
         "tip_radius": 0.23999999463558197,
-        "tip_y_from_start": 0.32565006613731384,
+        "tip_y_from_start": 0.6099501848220825,
         "tip_z_from_start": 4.744529724121094e-05,
         "version": 1
       },
@@ -23775,27 +24579,27 @@
       "move_kind": "ground_special",
       "move_name": "Issen",
       "profile_schema": 5,
-      "reach_from_start": 0.971466526389122,
+      "reach_from_start": 3.0310438126325607,
       "ruler_geometry_source": "max_horizontal_active_envelope",
       "samples": 1,
-      "tip_center_from_active_root": -0.17661786079406738,
-      "tip_center_from_start": 0.73146653175354,
+      "tip_center_from_active_root": 1.3066718578338623,
+      "tip_center_from_start": 2.7910438179969788,
       "tip_radius": 0.23999999463558197,
-      "tip_y_from_start": 0.32565006613731384,
+      "tip_y_from_start": 0.6099501848220825,
       "tip_z_from_start": 4.744529724121094e-05,
-      "updated_ms": 87762,
+      "updated_ms": 56458,
       "vertical_envelope": {
         "lower_active_frame": 1,
-        "lower_forward_from_start": 0.40118980407714844,
+        "lower_forward_from_start": 0.3715893626213074,
         "lower_radius": 0.23999999463558197,
         "lower_shape_index": 0,
-        "lower_y_from_start": -0.12885068356990814,
+        "lower_y_from_start": -0.12885193526744843,
         "lower_z_from_start": 4.744529724121094e-05,
-        "upper_active_frame": 1,
-        "upper_forward_from_start": 0.73146653175354,
+        "upper_active_frame": 2,
+        "upper_forward_from_start": 2.3294792771339417,
         "upper_radius": 0.23999999463558197,
         "upper_shape_index": 2,
-        "upper_y_from_start": 0.5656500607728958,
+        "upper_y_from_start": 1.0190172642469406,
         "upper_z_from_start": 4.744529724121094e-05,
         "version": 1
       },

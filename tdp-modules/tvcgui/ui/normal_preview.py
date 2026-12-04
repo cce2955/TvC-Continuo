@@ -35,6 +35,8 @@ from tvcgui.ui.components import (
     _darken,
     _draw_vertical_gradient,
     _draw_horizontal_gradient,
+    _cached_horizontal_layer,
+    _cached_fill_layer,
     _fit_text,
     _mix_col,
     _render_outlined_text,
@@ -1071,15 +1073,13 @@ def draw_scan_normals_polished(
     highlight_mode = str(highlight_mode or "none")
     mouse_pos = mouse_pos or (-10000, -10000)
 
-    panel = pygame.Surface((rect.width, rect.height), pygame.SRCALPHA)
-    _draw_horizontal_gradient(panel, panel.get_rect(), (9, 19, 31), (3, 8, 15), 255)
+    panel = _cached_horizontal_layer((rect.width, rect.height), (9, 19, 31), (3, 8, 15), 255)
     surf.blit(panel, rect.topleft)
 
     hero = pygame.Rect(rect.x + 6, rect.y + 5, rect.width - 12, 30)
-    hero_layer = pygame.Surface(hero.size, pygame.SRCALPHA)
-    _draw_horizontal_gradient(hero_layer, hero_layer.get_rect(), (15, 31, 48), (7, 14, 24), 248)
-    pygame.draw.rect(hero_layer, (44, 61, 80), hero_layer.get_rect(), 1, border_radius=4)
-    pygame.draw.rect(hero_layer, (*GUI_APP_ACCENT, 190), pygame.Rect(1, 5, 3, max(1, hero.height - 10)), border_radius=2)
+    hero_layer = _cached_horizontal_layer(hero.size, (15, 31, 48), (7, 14, 24), 248,
+        border=(44, 61, 80), border_radius=4,
+        rail=((*GUI_APP_ACCENT, 190), (1, 5, 3, max(1, hero.height - 10)), 2))
     surf.blit(hero_layer, hero.topleft)
 
     title = _fit_text(preview_title_font, "Normals Preview", GUI_TEXT, 220)
@@ -1259,16 +1259,14 @@ def draw_scan_normals_polished(
 
         char_name = str(slot.get("char_name") or slot.get("character") or slot.get("name") or "No character")
         accent = _slot_accent_for_label(slot_label, muted=False)
-        card_fill = pygame.Surface((card.width, card.height), pygame.SRCALPHA)
-        _draw_horizontal_gradient(card_fill, card_fill.get_rect(), _mix_col((13, 24, 38), accent, 0.10), (5, 11, 19), 248)
+        card_fill = _cached_horizontal_layer((card.width, card.height), _mix_col((13, 24, 38), accent, 0.10), (5, 11, 19), 248)
         surf.blit(card_fill, card.topleft)
 
         pygame.draw.rect(surf, _mix_col((40, 57, 75), accent, 0.18), card, 1, border_radius=5)
         pygame.draw.rect(surf, (*accent, 210), pygame.Rect(card.x, card.y + 5, 3, max(1, card.height - 10)), border_radius=2)
 
         header_rect = pygame.Rect(card.x + 1, card.y + 1, card.width - 2, header_h)
-        header_layer = pygame.Surface(header_rect.size, pygame.SRCALPHA)
-        _draw_horizontal_gradient(header_layer, header_layer.get_rect(), _mix_col((15, 29, 44), accent, 0.14), (7, 15, 25), 248)
+        header_layer = _cached_horizontal_layer(header_rect.size, _mix_col((15, 29, 44), accent, 0.14), (7, 15, 25), 248)
         surf.blit(header_layer, header_rect.topleft)
         pygame.draw.line(surf, _mix_col((47, 64, 82), accent, 0.20), (header_rect.x + 6, header_rect.bottom), (header_rect.right - 6, header_rect.bottom))
         # Treat the slot and character as one left-aligned heading instead of a
@@ -1321,10 +1319,8 @@ def draw_scan_normals_polished(
                 is_selected = _normal_preview_selection_matches(selection, slot_label, move)
                 tile_accent = _normal_button_accent(move_label)
 
-                tile_layer = pygame.Surface(tile.size, pygame.SRCALPHA)
-                _draw_horizontal_gradient(
-                    tile_layer,
-                    tile_layer.get_rect(),
+                tile_layer = _cached_horizontal_layer(
+                    tile.size,
                     _mix_col((14, 27, 41), tile_accent, 0.12 if is_selected else 0.06),
                     (7, 14, 24),
                     250,
@@ -1428,8 +1424,7 @@ def draw_scan_normals_polished(
             # Give them slightly stronger lanes, while the remaining columns stay
             # almost invisible until the viewer looks directly at the table.
             lane_alpha = 13 if lane_i in {0, 4, 5} else 6
-            lane = pygame.Surface((max(1, lane_w), body_lane_h), pygame.SRCALPHA)
-            lane.fill((*metric_lane_colors[lane_i], lane_alpha))
+            lane = _cached_fill_layer((max(1, lane_w), body_lane_h), (*metric_lane_colors[lane_i], lane_alpha))
             surf.blit(lane, (lane_left, body_lane_top))
             lane_left += lane_w
 
@@ -1537,8 +1532,7 @@ def draw_scan_normals_polished(
             is_air_row = _normal_preview_is_air_move(mv)
             if mi in air_start_indexes and divider_h > 0:
                 band = pygame.Rect(grid_x + 1, y, max(1, grid_w - 2), divider_h)
-                band_layer = pygame.Surface(band.size, pygame.SRCALPHA)
-                band_layer.fill((*_mix_col((12, 24, 35), accent, 0.06), 220))
+                band_layer = _cached_fill_layer(band.size, (*_mix_col((12, 24, 35), accent, 0.06), 220))
                 surf.blit(band_layer, band.topleft)
                 pygame.draw.line(surf, _mix_col((46, 61, 76), accent, 0.12), (band.x + 5, band.y), (band.right - 5, band.y))
                 air_font = _preview_font(9, bold=True)
@@ -1570,8 +1564,7 @@ def draw_scan_normals_polished(
             else:
                 is_current = (cur_id is not None and mv_id == cur_id)
             if is_current:
-                glow = pygame.Surface((row.width, row.height), pygame.SRCALPHA)
-                _draw_horizontal_gradient(glow, glow.get_rect(), _mix_col((14, 25, 39), accent, 0.22), (8, 16, 27), 255)
+                glow = _cached_horizontal_layer((row.width, row.height), _mix_col((14, 25, 39), accent, 0.22), (8, 16, 27), 255)
                 surf.blit(glow, row.topleft)
                 pygame.draw.rect(surf, (*accent, 96), pygame.Rect(row.x + 1, row.y + 1, 3, max(1, row.height - 2)), border_radius=1)
             else:
@@ -1580,8 +1573,7 @@ def draw_scan_normals_polished(
 
             if is_highlighted:
                 highlight_col = _NORMAL_PREVIEW_MODE_META.get(highlight_mode, {}).get("color", GUI_ACCENT_BLUE)
-                highlight_fill = pygame.Surface((row.width, row.height), pygame.SRCALPHA)
-                highlight_fill.fill((*highlight_col, 28))
+                highlight_fill = _cached_fill_layer((row.width, row.height), (*highlight_col, 28))
                 surf.blit(highlight_fill, row.topleft)
                 pygame.draw.rect(surf, (*highlight_col, 165), pygame.Rect(row.x + 1, row.y + 1, 3, max(1, row.height - 2)), border_radius=1)
 

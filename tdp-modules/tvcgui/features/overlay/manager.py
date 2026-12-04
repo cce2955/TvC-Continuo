@@ -26,6 +26,10 @@ from tvcgui.core.paths import user_data_path
 from tvcgui.features.frame_data.attack_property_runtime import resolve_live_attack_definition
 from tvcgui.runtime.realtime_sampler import RealtimeCombatSampler
 from tvcgui.runtime.mission_events import MissionEventStream
+from tvcgui.runtime.performance import record as _perf_record
+
+# CONTINUO_V218: bound stun IPC, not the sampling rate.
+_STUN_IPC_INTERVAL = 1.0 / 120.0
 from tvcgui.features.overlay.damage_scaling import annotate_damage_scaling_payload
 from tvcgui.features.overlay.hitstun_scaling import annotate_hitstun_scaling_payload
 
@@ -971,7 +975,7 @@ class HudOverlayManager:
                         }
                         for key, value in self._input_bridge_slots.items()
                     }
-                self._input_bridge_condition.notify_all()
+                # Fast edges do not set either sidecar dirty flag.
             if move_bridge_slots is not None:
                 self._write_move_bridge_now(move_bridge_slots)
             return
@@ -1096,6 +1100,8 @@ class HudOverlayManager:
         }
         event.update(fd_timing)
         with self._input_bridge_condition:
+            input_was_dirty = self._input_bridge_dirty
+            stun_was_dirty = self._stun_bridge_dirty
             if combat_changed:
                 self._emit_realtime_hs_contact(slot, sample, previous_sample)
                 self._emit_realtime_blockstun_contact(slot, sample, previous_sample)
@@ -1158,7 +1164,9 @@ class HudOverlayManager:
                     }
                     for key, value in self._input_bridge_slots.items()
                 }
-            self._input_bridge_condition.notify_all()
+            if ((self._input_bridge_dirty and not input_was_dirty)
+                    or (self._stun_bridge_dirty and not stun_was_dirty)):
+                self._input_bridge_condition.notify_all()
 
         if move_bridge_slots is not None:
             self._write_move_bridge_now(move_bridge_slots)
@@ -1236,12 +1244,22 @@ class HudOverlayManager:
         collapse several 1F native decrements. This transport contains only the
         current combat counters/contact tokens and lives in the OS temp dir.
         """
+        next_publish = 0.0
         while True:
             with self._input_bridge_condition:
                 while not self._stun_bridge_dirty and not self._stun_bridge_stop:
                     self._input_bridge_condition.wait(timeout=0.25)
                 if self._stun_bridge_stop and not self._stun_bridge_dirty:
                     return
+                # A notification must not shorten the interval. Wait releases
+                # the condition lock so samplers keep appending every edge.
+                while not self._stun_bridge_stop:
+                    remaining = next_publish - time.monotonic()
+                    if remaining <= 0:
+                        break
+                    self._input_bridge_condition.wait(timeout=remaining)
+                next_publish = time.monotonic() + _STUN_IPC_INTERVAL
+                publish_started = time.monotonic_ns()
                 slots = {
                     slot: {
                         "latest": self._stun_slot_latest(state),
@@ -1281,7 +1299,10 @@ class HudOverlayManager:
                 os.replace(tmp, HUD_REALTIME_STUN_FILE)
                 self._last_realtime_stun_serialized = serialized
             except Exception:
-                pass
+                _perf_record("ipc.stun.publish", time.monotonic_ns() - publish_started, failed=True)
+            else:
+                _perf_record("ipc.stun.publish", time.monotonic_ns() - publish_started,
+                             units=len(slots))
 
     def _set_input_sampler_targets(self, render_snap_by_slot: dict) -> None:
         self._realtime_sampler.set_targets(render_snap_by_slot)

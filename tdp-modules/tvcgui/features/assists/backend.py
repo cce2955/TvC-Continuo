@@ -4760,6 +4760,10 @@ def _volnutt_weapon_writes(owner_base: int | None, weapon_value: int | None, row
     return {}
 
 
+from tvcgui.runtime.performance import span as _v218_perf_span
+
+# CONTINUO_V218: distinguish cold discovery from urgent apply.
+@_v218_perf_span("assist.route.resolve")
 def _resolve_quick_route_row_uncached(owner_base: int, char_id: int | None = None) -> dict | None:
     slot_char_ids = _read_slot_char_ids()
     try:
@@ -5018,6 +5022,7 @@ def apply_quick_assist_from_main(slot_label: str, quick_index: int, snap: dict |
     return True
 
 
+@_v218_perf_span("assist.quick.apply")
 def _apply_quick_assist_sync(slot_label: str, quick_index: int, snap: dict | None = None, quiet: bool = False) -> bool:
     global _HEADLESS_LAST_PATCH_KEY
     """Apply one JSON quick-assist entry for a HUD slot.

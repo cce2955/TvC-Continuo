@@ -366,6 +366,55 @@ def _render_rainbow_outlined_text(
     return out
 
 
+# CONTINUO_V219: cached source layers are immutable; never draw onto a hit.
+# Independent budget prevents static chrome from evicting all raw gradients.
+_STATIC_LAYER_CACHE = OrderedDict()
+_STATIC_LAYER_PIXELS = 0
+_STATIC_LAYER_PIXEL_LIMIT = 4_000_000
+_STATIC_LAYER_ENTRY_LIMIT = 256
+
+
+def _cached_static_layer(key, size, paint):
+    global _STATIC_LAYER_PIXELS
+    size = tuple(map(int, size))
+    key = (key, size)
+    cached = _STATIC_LAYER_CACHE.get(key)
+    if cached is not None:
+        _STATIC_LAYER_CACHE.move_to_end(key)
+        return cached[0]
+    layer = pygame.Surface(size, pygame.SRCALPHA)
+    paint(layer)
+    area = size[0] * size[1]
+    if 0 < area <= _STATIC_LAYER_PIXEL_LIMIT:
+        _STATIC_LAYER_CACHE[key] = (layer, area)
+        _STATIC_LAYER_PIXELS += area
+        while (len(_STATIC_LAYER_CACHE) > _STATIC_LAYER_ENTRY_LIMIT or
+               _STATIC_LAYER_PIXELS > _STATIC_LAYER_PIXEL_LIMIT):
+            _, (_, old_area) = _STATIC_LAYER_CACHE.popitem(last=False)
+            _STATIC_LAYER_PIXELS -= old_area
+    return layer
+
+
+def _cached_horizontal_layer(size, left, right, alpha, *, border=None,
+                             border_radius=0, rail=None):
+    # Preserve the original two-stage alpha composition exactly: the gradient
+    # is first blitted to a transparent surface, then the layer to its target.
+    def paint(layer):
+        _draw_horizontal_gradient(layer, layer.get_rect(), left, right, alpha)
+        if border is not None:
+            pygame.draw.rect(layer, border, layer.get_rect(), 1, border_radius=border_radius)
+        if rail is not None:
+            color, rect, radius = rail
+            pygame.draw.rect(layer, color, pygame.Rect(*rect), border_radius=radius)
+    return _cached_static_layer(("horizontal", tuple(left), tuple(right), int(alpha),
+                                 border, border_radius, rail), size, paint)
+
+
+def _cached_fill_layer(size, color):
+    color = tuple(color)
+    return _cached_static_layer(("fill", color), size, lambda layer: layer.fill(color))
+
+
 def draw_glass_button(
     surf: pygame.Surface,
     rect: pygame.Rect,
@@ -390,23 +439,29 @@ def draw_glass_button(
         left = _brighten(left, 7)
         right = _brighten(right, 4)
 
-    shell = pygame.Surface((rect.width, rect.height), pygame.SRCALPHA)
-    _draw_horizontal_gradient(shell, shell.get_rect(), left, right, 246)
+    # Style inputs (not the label or location) fully determine the shell.
+    def _paint_shell(shell):
+        _draw_horizontal_gradient(shell, shell.get_rect(), left, right, 246)
 
-    border = _mix_col(GUI_BORDER, accent, 0.55 if active else (0.28 if hover else 0.08))
-    pygame.draw.rect(shell, border, shell.get_rect(), 1, border_radius=4)
+        border = _mix_col(GUI_BORDER, accent, 0.55 if active else (0.28 if hover else 0.08))
+        pygame.draw.rect(shell, border, shell.get_rect(), 1, border_radius=4)
 
-    # One slim rail is enough to communicate state without turning every control
-    # into a separate neon card.
-    rail_alpha = 230 if active else (120 if hover else 55)
-    pygame.draw.rect(
-        shell,
-        (*accent, rail_alpha),
-        pygame.Rect(1, 3, 3 if active else 2, max(1, shell.get_height() - 6)),
-        border_radius=2,
+        # One slim rail is enough to communicate state without turning every control
+        # into a separate neon card.
+        rail_alpha = 230 if active else (120 if hover else 55)
+        pygame.draw.rect(
+            shell,
+            (*accent, rail_alpha),
+            pygame.Rect(1, 3, 3 if active else 2, max(1, shell.get_height() - 6)),
+            border_radius=2,
+        )
+        if active:
+            pygame.draw.line(shell, (*_brighten(accent, 20), 105), (7, shell.get_height() - 2), (shell.get_width() - 7, shell.get_height() - 2))
+
+    shell = _cached_static_layer(
+        ("glass", tuple(left), tuple(right), tuple(accent), bool(active), bool(hover), GUI_BORDER),
+        (rect.width, rect.height), _paint_shell,
     )
-    if active:
-        pygame.draw.line(shell, (*_brighten(accent, 20), 105), (7, shell.get_height() - 2), (shell.get_width() - 7, shell.get_height() - 2))
 
     surf.blit(shell, rect.topleft)
 
@@ -1296,9 +1351,8 @@ def draw_bottom_workspace_tabs(
     if content.height < 16:
         content.height = 16
 
-    content_layer = pygame.Surface(content.size, pygame.SRCALPHA)
-    _draw_horizontal_gradient(content_layer, content_layer.get_rect(), (8, 16, 27), (4, 9, 16), 250)
-    pygame.draw.rect(content_layer, (34, 49, 66), content_layer.get_rect(), 1, border_radius=4)
+    content_layer = _cached_horizontal_layer(content.size, (8, 16, 27), (4, 9, 16), 250,
+                                             border=(34, 49, 66), border_radius=4)
     screen.blit(content_layer, content.topleft)
     return content, tab_rects
 
