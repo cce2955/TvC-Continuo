@@ -27,6 +27,8 @@ import win32gui
 from tvcgui.core.paths import user_data_path
 from tvcgui.features.overlay.damage_scaling import build_damage_breakdown_lines, build_live_damage_modifier
 from tvcgui.runtime.input_monitor import action_name as realtime_action_name
+from tvcgui.runtime.stun_ipc import open_channel as _open_stun_channel, MAX_AGE_NS as _STUN_MAX_AGE
+import atexit
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -953,6 +955,7 @@ def _push_event_history(
         "value": value,
         "color": color,
         "life": 1.0,
+        "context_stamp": time.monotonic(),
         "rainbow": bool(rainbow),
     })
     del items[6:]
@@ -1199,9 +1202,91 @@ def read_realtime_input_data() -> dict:
         pass
     return _cached_realtime_inputs
 
+# CONTINUO_V220: allow replacement while reading on Windows. Read bytes and
+# close the handle before decoding JSON, including on non-Windows hosts.
+def _read_stun_sidecar_bytes(path):
+    if os.name != "nt":
+        with open(path, "rb") as handle:
+            return handle.read()
+    import msvcrt
+    from ctypes import wintypes
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    create = kernel.CreateFileW
+    create.argtypes = (wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD,
+                       ctypes.c_void_p, wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE)
+    create.restype = wintypes.HANDLE
+    close = kernel.CloseHandle
+    close.argtypes = (wintypes.HANDLE,)
+    close.restype = wintypes.BOOL
+    # GENERIC_READ, FILE_SHARE_READ|WRITE|DELETE, OPEN_EXISTING, NORMAL.
+    raw = create(os.fspath(path), 0x80000000, 7, None, 3, 0x80, None)
+    if raw is None or raw == ctypes.c_void_p(-1).value:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        fd = msvcrt.open_osfhandle(raw, os.O_RDONLY | os.O_BINARY)
+    except BaseException:
+        close(raw)
+        raise
+    try:
+        handle = os.fdopen(fd, "rb")
+    except BaseException:
+        os.close(fd)
+        raise
+    with handle:
+        return handle.read()
+
+
+# CONTINUO_V221: keep one mapping handle, decode only new committed snapshots.
+_stun_channel = None
+_stun_open_after = 0.0
+_stun_mapped_stamp = 0
+_stun_mapped_cache = {}
+
+def _close_stun_channel():
+    global _stun_channel
+    if _stun_channel is not None:
+        _stun_channel.close()
+        _stun_channel = None
+
+atexit.register(_close_stun_channel)
+
+def _read_mapped_stun():
+    global _stun_channel, _stun_open_after, _stun_mapped_stamp, _stun_mapped_cache
+    if _stun_channel is None and time.monotonic() >= _stun_open_after:
+        _stun_open_after = time.monotonic() + 1.0
+        _stun_channel = _open_stun_channel(REALTIME_STUN_FILE)
+    if _stun_channel is None:
+        return None
+    try:
+        result = _stun_channel.read(_stun_mapped_stamp)
+        if result is None:
+            _stun_mapped_stamp = 0
+            _stun_mapped_cache = {}
+            return None
+        stamp, data = result
+        if data is not None:
+            loaded = json.loads(data)
+            if not isinstance(loaded, dict):
+                return None
+            _stun_mapped_stamp = stamp
+            _stun_mapped_cache = loaded
+        return _stun_mapped_cache
+    except BlockingIOError:
+        if 0 < _stun_mapped_stamp and 0 <= time.monotonic_ns()-_stun_mapped_stamp <= _STUN_MAX_AGE:
+            return _stun_mapped_cache
+        return None
+    except (OSError, ValueError):
+        _close_stun_channel()
+        _stun_mapped_stamp = 0
+        _stun_mapped_cache = {}
+        return None
+
 def read_realtime_stun_data() -> dict:
     """Read the tiny native-stun IPC independently of input history."""
     global _last_realtime_stun_signature, _cached_realtime_stun
+    mapped = _read_mapped_stun()
+    if mapped is not None:
+        return mapped
     try:
         stat = os.stat(REALTIME_STUN_FILE)
         signature = (
@@ -1211,14 +1296,20 @@ def read_realtime_stun_data() -> dict:
             int(getattr(stat, "st_ino", 0)),
         )
         if signature != _last_realtime_stun_signature:
-            with open(REALTIME_STUN_FILE, encoding="utf-8") as f:
-                loaded = json.load(f)
+            loaded = json.loads(_read_stun_sidecar_bytes(REALTIME_STUN_FILE))
             if isinstance(loaded, dict):
                 _cached_realtime_stun = loaded
                 _last_realtime_stun_signature = signature
     except Exception:
         pass
-    return _cached_realtime_stun
+    # A crashed writer must not leave a previous mapped/file session live.
+    try:
+        age = time.time_ns() - int(_cached_realtime_stun.get("written_wall_ns", 0))
+        if 0 <= age <= _STUN_MAX_AGE:
+            return _cached_realtime_stun
+    except (ValueError, TypeError):
+        pass
+    return {}
 
 
 def read_realtime_move_data() -> dict:
@@ -9326,6 +9417,41 @@ def _draw_compact_guard_chip(screen, font_sm, point_anim: dict, right: int, y: i
     screen.blit(chip, (x, y))
     return x - max(4, int(5 * scale))
 
+# CONTINUO_V222: presentation holds use monotonic wall time; never game clocks.
+def _contextual_row(state, key, enabled, relevant, now, linger):
+    if not enabled:
+        state.pop(key, None)
+        return False
+    if relevant:
+        state[key] = now + linger
+        return True
+    return now < state.get(key, 0.0)
+
+
+def _contextual_positive(value):
+    try:
+        return float(value or 0) > 0
+    except (TypeError, ValueError):
+        return False
+
+
+def _contextual_combo(snap):
+    return (_contextual_positive(snap.get("damage_combo_count"))
+            and (bool(snap.get("hitstun_untech_active") or snap.get("hitstun_cantukemi"))
+                 or _contextual_positive(snap.get("realtime_hitstun_remaining"))
+                 or _contextual_positive(snap.get("realtime_untech_remaining"))))
+
+
+def _contextual_stun(point, race_clock, punish_clock):
+    # Use native clocks when available; don't mistake expired targets for active stun.
+    return (any(isinstance(clock, dict) and clock.get("active") for clock in (race_clock, punish_clock))
+            or bool(point.get("hitstun_cantukemi"))
+            or _contextual_positive(point.get("realtime_untech_remaining"))
+            or _contextual_positive(point.get("realtime_hitstun_remaining"))
+            or _contextual_positive(point.get("realtime_blockstun_remaining"))
+            or (not isinstance(race_clock, dict) and bool(point.get("hitstun_untech_active"))))
+
+
 def _draw_compact_team_panel(screen, font, font_sm, team: str, slots: dict, scale: float, overlay_alpha: float, dt: float, control=None) -> None:
     first_label, second_label = f"{team}-C1", f"{team}-C2"
     score_data = _first_to_payload if isinstance(_first_to_payload, dict) else {}
@@ -9489,6 +9615,70 @@ def _draw_compact_team_panel(screen, font, font_sm, team: str, slots: dict, scal
     show_meter_inline = bool(control is not None and getattr(control, "show_meter_panel", False))
     show_red_inline = bool(control is not None and getattr(control, "show_red_health_panel", False))
     show_attack_inline = bool(control is not None and getattr(control, "show_attack_property_panel", False))
+    # Build one shared native race before drawing either rail.  STUN and MOVE
+    # TIMING now consume the same action instance, stun generation, and authored
+    # active windows.  That lets the STUN gauge project startup/active directly
+    # into its own clock instead of asking the user to compare two unrelated
+    # normalized meters.
+    race_clock = _realtime_hs_contact_clock(point_anim, point)
+    if isinstance(race_clock, dict):
+        race_clock = dict(race_clock)
+        race_clock["kind"] = "AIR HS" if str(race_clock.get("clock_source") or "") == "untech" else "HS"
+    if not isinstance(race_clock, dict) or not bool(race_clock.get("active", False)):
+        block_race = _realtime_blockstun_contact_clock(point_anim, point)
+        if isinstance(block_race, dict) and bool(block_race.get("active", False)):
+            race_clock = dict(block_race)
+            race_clock["kind"] = "BS"
+
+    move_timing_state = _compact_frame_data_state(point or {})
+    pressure_race = _update_compact_move_timing_race(
+        move_timing_state,
+        point or {},
+        race_clock if isinstance(race_clock, dict) else None,
+        point_anim,
+    )
+    punish_race = _update_compact_punish_race(
+        move_timing_state,
+        point or {},
+        point_anim,
+    )
+    # A defender-owned punish attempt is more specific than the generic
+    # pressure/link race, so let it own the MOVE TIMING verdict for that action.
+    shared_race = punish_race if isinstance(punish_race, dict) else pressure_race
+
+    # Visibility is an additional gate, never a replacement for user-selected layers.
+    smart = bool(getattr(control, "contextual_hud", False)) and not bool(getattr(control, "edit_mode", False)) and not bool(getattr(control, "show_debug", False))
+    show_log = True
+    if smart:
+        now = time.monotonic()
+        # Point identity changes must not inherit the previous fighter's deadlines.
+        identity = (point_label, point.get("name"), partner_label, partner.get("name"))
+        if team_anim.get("context_identity") != identity:
+            team_anim["context_identity"] = identity
+            team_anim["context_deadlines"] = {}
+        deadlines = team_anim.setdefault("context_deadlines", {})
+        punish_clock = _realtime_punish_blockstun_contact_clock(point_anim, point)
+        opponent_team = "P2" if team == "P1" else "P1"
+        ledger = _combo_ledgers.get(team) or {}
+        combo = any(_contextual_combo(slots.get(slot) or {}) for slot in (f"{opponent_team}-C1", f"{opponent_team}-C2"))
+        # Include the existing short-lived contact ledger even for single hits.
+        combo = combo or (ledger.get("attacker_slot") == point_label and _contextual_positive(ledger.get("life")))
+        attack_slot, attack = _active_attack_snapshot(team)
+        attack = attack or {}
+        attacking = bool(move_timing_state.get("available") and not move_timing_state.get("done"))
+        attack_visible = bool(attack.get("attack_property_display_active") or attack.get("attack_property_live_actor"))
+        meter_changed = previous_meter_target is None or abs(float(previous_meter_target) - float(team_meter_target)) > 0.5
+        show_meter_rail = _contextual_row(deadlines, "meter", show_meter_rail, meter_changed, now, 1.8)
+        show_damage_inline = _contextual_row(deadlines, "scaling", show_damage_inline, combo, now, 0.8)
+        show_untech_inline = _contextual_row(deadlines, "stun", show_untech_inline, _contextual_stun(point, race_clock, punish_clock), now, 0.6)
+        show_move_timing = _contextual_row(deadlines, "timing", show_move_timing, attacking, now, 0.45)
+        show_attack_inline = _contextual_row(deadlines, "attack", show_attack_inline, attack_visible, now, 0.5)
+        show_log = any(0 <= now - float(entry.get("context_stamp", -1e9)) < 2.5 for entry in point_anim.get("event_history", []))
+    else:
+        team_anim.pop("context_deadlines", None)
+        team_anim.pop("context_identity", None)
+    # The log's row is compacted only after its independent inactivity window.
+    log_layout_height = max(12, int(13 * scale)) + int(2 * scale)
     research_row_height = _compact_attack_badge_height(team, font_sm, scale) if show_attack_inline else 0
     research_gap = max(1, int(2 * scale)) if show_attack_inline else 0
     research_layout_extra = research_row_height + research_gap
@@ -9517,6 +9707,8 @@ def _draw_compact_team_panel(screen, font, font_sm, team: str, slots: dict, scal
     responsive_cap = min(max(base_width, int(620 * scale)), max(base_width, int(screen.get_width() * 0.36)))
     width = max(base_width, responsive_cap)
     collapsed_height = max(154, int(166 * scale)) + meter_rail_layout_extra + frame_data_layout_extra + research_layout_extra + scaling_layout_extra + score_row_h
+    if not show_log:
+        collapsed_height -= log_layout_height
     hold_extra_height = max(18, int(20 * scale))
     height = collapsed_height + int(hold_extra_height * hold_expand)
     # Keep both compact team panels flush with the game viewport corners.
@@ -9659,7 +9851,7 @@ def _draw_compact_team_panel(screen, font, font_sm, team: str, slots: dict, scal
     frame_data_y = meter_rail_y + meter_rail_layout_extra + scaling_layout_extra + int(1 * scale)
     strip_y = frame_data_y + frame_data_layout_extra
     history_y = strip_y + max(17, int(18 * scale)) + int(3 * scale)
-    input_y = history_y + max(12, int(13 * scale)) + int(2 * scale)
+    input_y = history_y + (log_layout_height if show_log else 0)
     input_row_h = max(15, int(17 * scale)) if show_inputs else 0
     frames_y = input_y + input_row_h + int(2 * scale)
     frames_row_h = max(13, int(15 * scale))
@@ -9804,7 +9996,8 @@ def _draw_compact_team_panel(screen, font, font_sm, team: str, slots: dict, scal
             team_anim["log_history_slide"] = 0.52
         team_anim["log_history_signature"] = log_signature
     team_anim["log_history_slide"] = _approach(float(team_anim.get("log_history_slide", 0.0)), 0.0, 6.6, dt)
-    _draw_compact_history_line(screen, font_sm, "LOG", log_items, left, history_y, right, scale, team_anim.get("log_history_prev", []), float(team_anim.get("log_history_slide", 0.0)))
+    if show_log:
+        _draw_compact_history_line(screen, font_sm, "LOG", log_items, left, history_y, right, scale, team_anim.get("log_history_prev", []), float(team_anim.get("log_history_slide", 0.0)))
     # Keep the raw input tail in chronological order. The grouped renderer
     # builds commands from oldest to newest, then places the newest group first.
     input_chips = _display_input_chips(point_anim, _frame)
@@ -9988,37 +10181,6 @@ def _draw_compact_team_panel(screen, font, font_sm, team: str, slots: dict, scal
             scale,
             dt,
         )
-    # Build one shared native race before drawing either rail.  STUN and MOVE
-    # TIMING now consume the same action instance, stun generation, and authored
-    # active windows.  That lets the STUN gauge project startup/active directly
-    # into its own clock instead of asking the user to compare two unrelated
-    # normalized meters.
-    race_clock = _realtime_hs_contact_clock(point_anim, point)
-    if isinstance(race_clock, dict):
-        race_clock = dict(race_clock)
-        race_clock["kind"] = "AIR HS" if str(race_clock.get("clock_source") or "") == "untech" else "HS"
-    if not isinstance(race_clock, dict) or not bool(race_clock.get("active", False)):
-        block_race = _realtime_blockstun_contact_clock(point_anim, point)
-        if isinstance(block_race, dict) and bool(block_race.get("active", False)):
-            race_clock = dict(block_race)
-            race_clock["kind"] = "BS"
-
-    move_timing_state = _compact_frame_data_state(point or {})
-    pressure_race = _update_compact_move_timing_race(
-        move_timing_state,
-        point or {},
-        race_clock if isinstance(race_clock, dict) else None,
-        point_anim,
-    )
-    punish_race = _update_compact_punish_race(
-        move_timing_state,
-        point or {},
-        point_anim,
-    )
-    # A defender-owned punish attempt is more specific than the generic
-    # pressure/link race, so let it own the MOVE TIMING verdict for that action.
-    shared_race = punish_race if isinstance(punish_race, dict) else pressure_race
-
     if show_untech_inline:
         _draw_compact_untech_scaling_row(
             screen,
@@ -10054,11 +10216,13 @@ def _draw_compact_team_panel(screen, font, font_sm, team: str, slots: dict, scal
     stage_bands = (
         (pygame.Rect(0, 0, width, max(1, strip_y)), 0.30, 0.20),
         (pygame.Rect(0, strip_y, width, max(1, history_y - strip_y)), 0.45, 0.18),
-        (pygame.Rect(0, history_y, width, max(1, input_y - history_y)), 0.58, 0.18),
+        (pygame.Rect(0, history_y, width, max(0, input_y - history_y)), 0.58, 0.18),
         (pygame.Rect(0, input_y, width, max(1, move_history_y - input_y)), 0.71, 0.19),
         (pygame.Rect(0, move_history_y, width, max(1, height - move_history_y)), 0.86, 0.19),
     )
     for source_rect, start, duration in stage_bands:
+        if source_rect.height <= 0:
+            continue
         _blit_hud_stage(
             root_screen,
             screen,

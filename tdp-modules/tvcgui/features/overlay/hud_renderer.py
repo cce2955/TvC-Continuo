@@ -955,6 +955,7 @@ def _push_event_history(
         "value": value,
         "color": color,
         "life": 1.0,
+        "context_stamp": time.monotonic(),
         "rainbow": bool(rainbow),
     })
     del items[6:]
@@ -3909,7 +3910,7 @@ def _blit_hud_stage(
     offset_y = int((1.0 - alpha_progress) * float(vertical_lift) * scale)
     previous_clip = destination.get_clip()
     if clip_rect is not None:
-        destination.set_clip(clip_rect)
+        destination.set_clip(previous_clip.clip(clip_rect))
     destination.blit(
         staged,
         (destination_x + source_rect.x + offset_x, destination_y + source_rect.y + offset_y),
@@ -9416,6 +9417,50 @@ def _draw_compact_guard_chip(screen, font_sm, point_anim: dict, right: int, y: i
     screen.blit(chip, (x, y))
     return x - max(4, int(5 * scale))
 
+# CONTINUO_V222: presentation holds use monotonic wall time; never game clocks.
+def _contextual_row(state, key, enabled, relevant, now, linger):
+    if not enabled:
+        state.pop(key, None)
+        return False
+    if relevant:
+        state[key] = now + linger
+        return True
+    return now < state.get(key, 0.0)
+
+
+def _contextual_positive(value):
+    try:
+        return float(value or 0) > 0
+    except (TypeError, ValueError):
+        return False
+
+
+def _contextual_combo(snap):
+    return (_contextual_positive(snap.get("damage_combo_count"))
+            and (bool(snap.get("hitstun_untech_active") or snap.get("hitstun_cantukemi"))
+                 or _contextual_positive(snap.get("realtime_hitstun_remaining"))
+                 or _contextual_positive(snap.get("realtime_untech_remaining"))))
+
+
+def _contextual_stun(point, race_clock, punish_clock):
+    # Use native clocks when available; don't mistake expired targets for active stun.
+    return (any(isinstance(clock, dict) and clock.get("active") for clock in (race_clock, punish_clock))
+            or bool(point.get("hitstun_cantukemi"))
+            or _contextual_positive(point.get("realtime_untech_remaining"))
+            or _contextual_positive(point.get("realtime_hitstun_remaining"))
+            or _contextual_positive(point.get("realtime_blockstun_remaining"))
+            or (not isinstance(race_clock, dict) and bool(point.get("hitstun_untech_active"))))
+
+
+def _responsive_panel_width(view_width, preferred):
+    return max(1, min(int(preferred), (int(view_width) - 4) // 2))
+
+
+def _contextual_opacity(deadline, now):
+    # Short fade at the end of each independent hold. Never hide the row.
+    return round(125 + 130 * max(0.0, min(1.0, (deadline - now) / 0.20)))
+
+
 def _draw_compact_team_panel(screen, font, font_sm, team: str, slots: dict, scale: float, overlay_alpha: float, dt: float, control=None) -> None:
     first_label, second_label = f"{team}-C1", f"{team}-C2"
     score_data = _first_to_payload if isinstance(_first_to_payload, dict) else {}
@@ -9579,6 +9624,71 @@ def _draw_compact_team_panel(screen, font, font_sm, team: str, slots: dict, scal
     show_meter_inline = bool(control is not None and getattr(control, "show_meter_panel", False))
     show_red_inline = bool(control is not None and getattr(control, "show_red_health_panel", False))
     show_attack_inline = bool(control is not None and getattr(control, "show_attack_property_panel", False))
+    # Build one shared native race before drawing either rail.  STUN and MOVE
+    # TIMING now consume the same action instance, stun generation, and authored
+    # active windows.  That lets the STUN gauge project startup/active directly
+    # into its own clock instead of asking the user to compare two unrelated
+    # normalized meters.
+    race_clock = _realtime_hs_contact_clock(point_anim, point)
+    if isinstance(race_clock, dict):
+        race_clock = dict(race_clock)
+        race_clock["kind"] = "AIR HS" if str(race_clock.get("clock_source") or "") == "untech" else "HS"
+    if not isinstance(race_clock, dict) or not bool(race_clock.get("active", False)):
+        block_race = _realtime_blockstun_contact_clock(point_anim, point)
+        if isinstance(block_race, dict) and bool(block_race.get("active", False)):
+            race_clock = dict(block_race)
+            race_clock["kind"] = "BS"
+
+    move_timing_state = _compact_frame_data_state(point or {})
+    pressure_race = _update_compact_move_timing_race(
+        move_timing_state,
+        point or {},
+        race_clock if isinstance(race_clock, dict) else None,
+        point_anim,
+    )
+    punish_race = _update_compact_punish_race(
+        move_timing_state,
+        point or {},
+        point_anim,
+    )
+    # A defender-owned punish attempt is more specific than the generic
+    # pressure/link race, so let it own the MOVE TIMING verdict for that action.
+    shared_race = punish_race if isinstance(punish_race, dict) else pressure_race
+
+    # Visibility is an additional gate, never a replacement for user-selected layers.
+    smart = bool(getattr(control, "contextual_hud", False)) and not bool(getattr(control, "edit_mode", False)) and not bool(getattr(control, "show_debug", False))
+    show_log = True
+    if smart:
+        now = time.monotonic()
+        # Point identity changes must not inherit the previous fighter's deadlines.
+        identity = (point_label, point.get("name"), partner_label, partner.get("name"))
+        if team_anim.get("context_identity") != identity:
+            team_anim["context_identity"] = identity
+            team_anim["context_deadlines"] = {}
+        deadlines = team_anim.setdefault("context_deadlines", {})
+        punish_clock = _realtime_punish_blockstun_contact_clock(point_anim, point)
+        opponent_team = "P2" if team == "P1" else "P1"
+        ledger = _combo_ledgers.get(team) or {}
+        combo = any(_contextual_combo(slots.get(slot) or {}) for slot in (f"{opponent_team}-C1", f"{opponent_team}-C2"))
+        # Include the existing short-lived contact ledger even for single hits.
+        combo = combo or (ledger.get("attacker_slot") == point_label and _contextual_positive(ledger.get("life")))
+        attack_slot, attack = _active_attack_snapshot(team)
+        attack = attack or {}
+        attacking = bool(move_timing_state.get("available") and not move_timing_state.get("done"))
+        attack_visible = bool(attack.get("attack_property_display_active") or attack.get("attack_property_live_actor"))
+        meter_changed = previous_meter_target is None or abs(float(previous_meter_target) - float(team_meter_target)) > 0.5
+        _contextual_row(deadlines, "meter", show_meter_rail, meter_changed, now, 1.8)
+        _contextual_row(deadlines, "scaling", show_damage_inline, combo, now, 0.8)
+        _contextual_row(deadlines, "stun", show_untech_inline, _contextual_stun(point, race_clock, punish_clock), now, 0.6)
+        _contextual_row(deadlines, "timing", show_move_timing, attacking, now, 0.45)
+        _contextual_row(deadlines, "attack", show_attack_inline, attack_visible, now, 0.5)
+        deadlines["log"] = max((float(entry.get("context_stamp", -1e9)) + 2.5
+                                for entry in point_anim.get("event_history", [])), default=0.0)
+    else:
+        team_anim.pop("context_deadlines", None)
+        team_anim.pop("context_identity", None)
+    # The log's row is compacted only after its independent inactivity window.
+    log_layout_height = max(12, int(13 * scale)) + int(2 * scale)
     research_row_height = _compact_attack_badge_height(team, font_sm, scale) if show_attack_inline else 0
     research_gap = max(1, int(2 * scale)) if show_attack_inline else 0
     research_layout_extra = research_row_height + research_gap
@@ -9605,8 +9715,10 @@ def _draw_compact_team_panel(screen, font, font_sm, team: str, slots: dict, scal
     base_width = max(442, int(486 * scale))
     # Spend spare screen width on MOVE/history before compressing diagnostics.
     responsive_cap = min(max(base_width, int(620 * scale)), max(base_width, int(screen.get_width() * 0.36)))
-    width = max(base_width, responsive_cap)
+    width = _responsive_panel_width(screen.get_width(), max(base_width, responsive_cap))
     collapsed_height = max(154, int(166 * scale)) + meter_rail_layout_extra + frame_data_layout_extra + research_layout_extra + scaling_layout_extra + score_row_h
+    if not show_log:
+        collapsed_height -= log_layout_height
     hold_extra_height = max(18, int(20 * scale))
     height = collapsed_height + int(hold_extra_height * hold_expand)
     # Keep both compact team panels flush with the game viewport corners.
@@ -9619,6 +9731,10 @@ def _draw_compact_team_panel(screen, font, font_sm, team: str, slots: dict, scal
     if isinstance(position, (list, tuple)) and len(position) == 2:
         base_x = round(float(position[0]) * max(0, screen.get_width() - width))
         base_y = round(float(position[1]) * max(0, screen.get_height() - height))
+    if screen.get_width() < 1000 and not bool(getattr(control, "edit_mode", False)):
+        lane_start = 0 if is_left else (screen.get_width() + 4) // 2
+        lane_end = (screen.get_width() - 4) // 2 if is_left else screen.get_width()
+        base_x = max(lane_start, min(base_x, lane_end - width))
     color_hex = getattr(control, "p1_color" if is_left else "p2_color", "#ff6464" if is_left else "#5aa0ff")
     try:
         accent = tuple(bytes.fromhex(color_hex.lstrip("#")))
@@ -9713,6 +9829,8 @@ def _draw_compact_team_panel(screen, font, font_sm, team: str, slots: dict, scal
     impact_x = shake_dir * float(team_anim.get("impact_recoil_power", 0.0)) * impact_curve
     x = int(base_x + float(team_anim.get("slide_x", 0.0)) + shake_x + impact_x)
     y = int(base_y + float(team_anim.get("slide_y", 0.0)) + shake_y)
+    if screen.get_width() < 1000 and not bool(getattr(control, "edit_mode", False)):
+        x = min(x, (screen.get_width() - 4) // 2 - width) if is_left else max(x, (screen.get_width() + 4) // 2)
     EDITABLE_PANEL_RECTS[team] = pygame.Rect(x, y, width, height)
 
     shadow, panel = _cached_compact_panel_shell(width, height, accent, is_left, scale, panel_alpha)
@@ -9749,7 +9867,7 @@ def _draw_compact_team_panel(screen, font, font_sm, team: str, slots: dict, scal
     frame_data_y = meter_rail_y + meter_rail_layout_extra + scaling_layout_extra + int(1 * scale)
     strip_y = frame_data_y + frame_data_layout_extra
     history_y = strip_y + max(17, int(18 * scale)) + int(3 * scale)
-    input_y = history_y + max(12, int(13 * scale)) + int(2 * scale)
+    input_y = history_y + (log_layout_height if show_log else 0)
     input_row_h = max(15, int(17 * scale)) if show_inputs else 0
     frames_y = input_y + input_row_h + int(2 * scale)
     frames_row_h = max(13, int(15 * scale))
@@ -9894,7 +10012,8 @@ def _draw_compact_team_panel(screen, font, font_sm, team: str, slots: dict, scal
             team_anim["log_history_slide"] = 0.52
         team_anim["log_history_signature"] = log_signature
     team_anim["log_history_slide"] = _approach(float(team_anim.get("log_history_slide", 0.0)), 0.0, 6.6, dt)
-    _draw_compact_history_line(screen, font_sm, "LOG", log_items, left, history_y, right, scale, team_anim.get("log_history_prev", []), float(team_anim.get("log_history_slide", 0.0)))
+    if show_log:
+        _draw_compact_history_line(screen, font_sm, "LOG", log_items, left, history_y, right, scale, team_anim.get("log_history_prev", []), float(team_anim.get("log_history_slide", 0.0)))
     # Keep the raw input tail in chronological order. The grouped renderer
     # builds commands from oldest to newest, then places the newest group first.
     input_chips = _display_input_chips(point_anim, _frame)
@@ -10078,37 +10197,6 @@ def _draw_compact_team_panel(screen, font, font_sm, team: str, slots: dict, scal
             scale,
             dt,
         )
-    # Build one shared native race before drawing either rail.  STUN and MOVE
-    # TIMING now consume the same action instance, stun generation, and authored
-    # active windows.  That lets the STUN gauge project startup/active directly
-    # into its own clock instead of asking the user to compare two unrelated
-    # normalized meters.
-    race_clock = _realtime_hs_contact_clock(point_anim, point)
-    if isinstance(race_clock, dict):
-        race_clock = dict(race_clock)
-        race_clock["kind"] = "AIR HS" if str(race_clock.get("clock_source") or "") == "untech" else "HS"
-    if not isinstance(race_clock, dict) or not bool(race_clock.get("active", False)):
-        block_race = _realtime_blockstun_contact_clock(point_anim, point)
-        if isinstance(block_race, dict) and bool(block_race.get("active", False)):
-            race_clock = dict(block_race)
-            race_clock["kind"] = "BS"
-
-    move_timing_state = _compact_frame_data_state(point or {})
-    pressure_race = _update_compact_move_timing_race(
-        move_timing_state,
-        point or {},
-        race_clock if isinstance(race_clock, dict) else None,
-        point_anim,
-    )
-    punish_race = _update_compact_punish_race(
-        move_timing_state,
-        point or {},
-        point_anim,
-    )
-    # A defender-owned punish attempt is more specific than the generic
-    # pressure/link race, so let it own the MOVE TIMING verdict for that action.
-    shared_race = punish_race if isinstance(punish_race, dict) else pressure_race
-
     if show_untech_inline:
         _draw_compact_untech_scaling_row(
             screen,
@@ -10139,16 +10227,31 @@ def _draw_compact_team_panel(screen, font, font_sm, team: str, slots: dict, scal
     if control is None or getattr(control, "show_combo_card", True):
         _draw_combo_ledger(screen, font_sm, team, x, y + height + int(38 * scale), width, scale, is_left)
 
+    if smart:
+        bands = (("meter", meter_rail_y, meter_rail_layout_extra),
+                 ("scaling", damage_scale_y, damage_scale_layout_extra),
+                 ("stun", untech_scale_y, untech_scale_layout_extra),
+                 ("timing", frame_data_y, frame_data_layout_extra),
+                 ("log", history_y, log_layout_height),
+                 ("attack", research_y, research_layout_extra))
+        for key, top, band_height in bands:
+            if band_height > 0:
+                alpha = _contextual_opacity(deadlines.get(key, 0.0), now)
+                if alpha < 255:
+                    screen.fill((255, 255, 255, alpha),
+                                pygame.Rect(0, top, width, band_height), special_flags=pygame.BLEND_RGBA_MULT)
     entrance_age = max(0.0, float(team_anim.get("entrance_age", 1.32)))
     panel_clip = pygame.Rect(panel_x, panel_y, width, height)
     stage_bands = (
         (pygame.Rect(0, 0, width, max(1, strip_y)), 0.30, 0.20),
         (pygame.Rect(0, strip_y, width, max(1, history_y - strip_y)), 0.45, 0.18),
-        (pygame.Rect(0, history_y, width, max(1, input_y - history_y)), 0.58, 0.18),
+        (pygame.Rect(0, history_y, width, max(0, input_y - history_y)), 0.58, 0.18),
         (pygame.Rect(0, input_y, width, max(1, move_history_y - input_y)), 0.71, 0.19),
         (pygame.Rect(0, move_history_y, width, max(1, height - move_history_y)), 0.86, 0.19),
     )
     for source_rect, start, duration in stage_bands:
+        if source_rect.height <= 0:
+            continue
         _blit_hud_stage(
             root_screen,
             screen,
@@ -10207,8 +10310,16 @@ def draw_overlay(screen, font, font_sm, slots, scale, dt, control=None) -> None:
         overlay_alpha = _anim_state["overlay_alpha"]
         _maybe_restart_match_assembly(slots)
         _draw_match_assembly_spine(screen, scale, dt)
-        _draw_compact_team_panel(screen, font, font_sm, "P1", slots, scale, overlay_alpha, dt, control)
-        _draw_compact_team_panel(screen, font, font_sm, "P2", slots, scale, overlay_alpha, dt, control)
+        for team in ("P1", "P2"):
+            old_clip = screen.get_clip()
+            if screen.get_width() < 1000 and not bool(getattr(control, "edit_mode", False)):
+                w, h = screen.get_size()
+                left, right = (0, (w - 4) // 2) if team == "P1" else ((w + 4) // 2, w)
+                screen.set_clip(old_clip.clip(pygame.Rect(left, 0, max(0, right-left), h)))
+            try:
+                _draw_compact_team_panel(screen, font, font_sm, team, slots, scale, overlay_alpha, dt, control)
+            finally:
+                screen.set_clip(old_clip)
         if control is None or getattr(control, "show_interaction_card", True):
             _draw_live_interaction_ribbon(screen, font, font_sm, scale, dt)
         _tick_combo_ledgers(dt)

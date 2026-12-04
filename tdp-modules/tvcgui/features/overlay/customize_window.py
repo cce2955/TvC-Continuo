@@ -41,7 +41,7 @@ def _show(root):
     win = tk.Toplevel(root)
     _WINDOW = win
     win.title("Continuo | Overlay Customizer")
-    win.geometry("550x650")
+    win.geometry("550x760")
     win.configure(bg="#0a111c")
     fg, bg, panel = "#e8f0f8", "#0a111c", "#122138"
     tk.Label(win, text="Overlay Customizer", bg=bg, fg=fg,
@@ -89,6 +89,16 @@ def _show(root):
                        selectcolor=panel, activebackground=bg, activeforeground=fg,
                        font=("Segoe UI", 9)).grid(row=index // 2, column=index % 2, sticky="w", padx=(0, 35))
 
+    # Presentation toggles are separate from the existing layer selection.
+    for key, label in (("contextual_hud", "Smart HUD: dim inactive telemetry rows"),
+                       ("outline_geometry", "Classic+ hitboxes: solid attacks, thicker body outlines"),
+                       ("highlight_contacts", "Estimated hit hurtbox: HP loss + overlap"),
+                       ("outline_attacks", "Outline-only attacks (requires Classic+)")):
+        var = tk.BooleanVar(value=data[key])
+        checks[key] = var
+        tk.Checkbutton(win, text=label, variable=var, command=save, bg=bg, fg=fg,
+                       selectcolor=panel, activebackground=bg, activeforeground=fg,
+                       font=("Segoe UI", 9)).pack(anchor="w", padx=18)
     damage_row = tk.Frame(win, bg=bg)
     damage_row.pack(anchor="w", padx=18)
     damage_var = tk.BooleanVar(value=_damage_visible(data))
@@ -144,7 +154,7 @@ def _show(root):
     tk.Scale(win, from_=25, to=100, orient="horizontal", variable=opacity,
              command=change_opacity, label="Panel opacity (%)", bg=bg, fg=fg,
              troughcolor=panel, highlightthickness=0, length=260).pack(anchor="w", padx=18, pady=(4, 0))
-    tk.Label(win, text="Damage scaling and Inputs can be shown independently.",
+    tk.Label(win, text="Smart HUD dims inactive rows. Narrow windows fit both fighter panels.",
              bg=bg, fg="#9daec2", font=("Segoe UI", 9)).pack(anchor="w", padx=18, pady=(12, 0))
     draw_preview()
 
