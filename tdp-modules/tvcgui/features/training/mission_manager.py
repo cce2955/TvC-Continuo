@@ -72,6 +72,7 @@ from tvcgui.features.training.mission_mode import (
     set_locked_mission_id,
 )
 from tvcgui.features.training.mission_runtime_v2 import MissionRuntimeV2, RuntimeResult
+from tvcgui.features.training.mission_native_shadow import run as _run_native_shadow
 
 MISSION_MODE_FILE          = user_data_path("training", "mission_mode_state.json")
 MISSION_OVERLAY_FILE       = user_data_path("training", "mission_overlay_data.json")
@@ -527,6 +528,11 @@ class MissionManager:
             daemon=True,
         )
         self._mission_realtime_thread.start()
+        self._native_shadow_thread = threading.Thread(
+            target=_run_native_shadow, args=(self,),
+            name="TvCMissionNativeShadow", daemon=True,
+        )
+        self._native_shadow_thread.start()
 
     def _load_mission_frame_timings(self) -> dict[tuple[int, int], dict[str, int]]:
         """Load compact startup, active, and hitstun data for prediction.
@@ -1635,6 +1641,8 @@ class MissionManager:
     def close(self) -> None:
         self._mission_realtime_stop.set()
         self._mission_realtime_wake.set()
+        if self._native_shadow_thread.is_alive():
+            self._native_shadow_thread.join(timeout=1.0)
         if self._mission_realtime_thread.is_alive():
             self._mission_realtime_thread.join(timeout=1.0)
         with self._overlay_write_condition:

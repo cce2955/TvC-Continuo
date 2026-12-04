@@ -99,7 +99,7 @@ MASH_REQUIRED_COUNT = 3
 JUMP_CONFIRM_WINDOW_NS = 150_000_000
 PENDING_ACTION_FALLBACK_NS = int(45 * (1_000_000_000 / 60.0))
 BUFFERED_NEXT_HIT_MAX_NS = 55_000_000
-MISSION_RUNTIME_DIAGNOSTIC_REVISION = "v211-defender-hit-handoff"
+MISSION_RUNTIME_DIAGNOSTIC_REVISION = "v217-same-action-window"
 
 
 class AttemptPhase(str, Enum):
@@ -201,6 +201,7 @@ class AttemptState:
     restart_pending_sequence: int = 0
     last_advance_sequence: int = 0
     buffered_advances: int = 0
+    last_decision: str = ""
     recent_damage: list[RecentDamage] = field(default_factory=list)
     recent_idle_recovery: dict[str, MissionEvent] = field(default_factory=dict)
     goal_damage: int = 0
@@ -375,6 +376,8 @@ class MissionRuntimeV2:
         pending = state.pending_action
         return {
             "runtime_revision": MISSION_RUNTIME_DIAGNOSTIC_REVISION,
+            "last_decision": state.last_decision,
+            "last_hit_ns": state.continuity_last_hit_ns,
             "pending_action_id": int(pending.action_id) if pending else 0,
             "pending_chain_id": int(pending.continuation_action_id) if pending else 0,
             "pending_combo_baseline": int(pending.combo_baseline) if pending else 0,
@@ -719,7 +722,10 @@ class MissionRuntimeV2:
             if damage.consumed:
                 continue
             delta = int(action.timestamp_ns) - int(damage.timestamp_ns)
-            if 0 <= delta <= PRE_ACTION_DAMAGE_NS:
+            # Publication order is not sample order. A fast ACTION may be
+            # delivered after DAMAGE even though its sample time is earlier.
+            # Retain the existing opening window and strict mid-route guard.
+            if abs(delta) <= PRE_ACTION_DAMAGE_NS:
                 recovery = self._recovery_after_damage(damage)
                 if recovery is not None and recovery.timestamp_ns <= action.timestamp_ns:
                     # This move was sampled after the defender recovered. It
@@ -733,7 +739,7 @@ class MissionRuntimeV2:
                 if self._state.progress_index > 0:
                     if int(action.action_frame or 0) < max(0, int(startup_frames) - 1):
                         continue
-                    if delta > 5_000_000:
+                    if abs(delta) > 5_000_000:
                         continue
                 return damage
         return None
@@ -758,6 +764,23 @@ class MissionRuntimeV2:
         # of the expected attack replaces it.
         pending = self._state.pending_action
         matched = self._match_step_action(event, labels, label_matcher)
+        self._state.last_decision = "action_matched" if matched else "action_label_mismatch"
+        # A frame-counter reset can publish another ACTION without changing
+        # the action ID (observed on Soki 6C at contact). Do not re-arm the
+        # startup gate for an already armed, uninterrupted same-action hit.
+        # Never extend the existing deadline or consume damage here.
+        if (
+            pending is not None and matched and not step.immediate
+            and pending.step_index == self._state.progress_index
+            and not pending.superseded_by_next
+            and not pending.continuation_action_id
+            and int(event.action_id) == int(pending.action_id)
+            and int(event.previous_action_id) == int(pending.action_id)
+            and 0 <= int(event.action_frame) <= 2
+            and int(pending.timestamp_ns) <= int(event.timestamp_ns) <= int(pending.deadline_ns)
+        ):
+            self._state.last_decision = "same_action_window_preserved"
+            return
         # A native chain-hit state can replace the attack action before its HP
         # edge arrives. Follow the previous-action link to retain hit ownership
         # only when this state descends from the pending attack. This also
@@ -900,6 +923,7 @@ class MissionRuntimeV2:
         recent_damage = self._recent_damage_for_action(event, startup_frames)
         if recent_damage is not None:
             recent_damage.consumed = True
+            self._state.last_decision = "damage_handoff"
             # The matched attacker identifies the move; the original DAMAGE
             # event identifies the defender and its native reaction evidence.
             recovery = self._recovery_after_damage(recent_damage)
@@ -1092,14 +1116,17 @@ class MissionRuntimeV2:
             self._state.reaction_seen = True
 
         pending = self._state.pending_action
+        self._state.last_decision = "damage_buffered"
         if pending is not None and pending.step_index == self._state.progress_index:
             if int(event.timestamp_ns or 0) < int(pending.earliest_hit_ns or 0):
+                self._state.last_decision = "damage_before_startup_gate"
                 recent.consumed = True
                 return
             step = self._current_step()
             if step is None:
                 return
             recent.consumed = True
+            self._state.last_decision = "damage_confirmed"
             self._confirm_pending_hit(
                 event, label_matcher, action_timeout_resolver, action_startup_resolver
             )

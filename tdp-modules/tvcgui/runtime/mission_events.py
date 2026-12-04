@@ -309,7 +309,11 @@ class MissionEventStream:
             and not restarted
         )
 
-        packet = self._state_packet(state, edge)
+        # Full combat transitions must carry their own observation, not the
+        # previous packet's held buttons, HP, point flag and reaction timers.
+        # Partial fast edges continue using the last complete snapshot.
+        packet = (self._state_packet(state, edge)
+                  if edge.get("fast_action_edge", False) else edge)
         if action_id > 0 and not duplicate:
             self._append(
                 kind=EVENT_ACTION,

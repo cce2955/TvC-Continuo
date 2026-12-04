@@ -1942,6 +1942,24 @@ class MotionFilter:
 # Memory helpers
 # ----------------------------
 
+# CONTINUO_V214: local snapshots only; never cache live geometry across frames.
+def _overlay_span(addr: int, size: int):
+    try:
+        data = rbytes(addr, size)
+        if data is not None and len(data) == size:
+            return data
+    except Exception:
+        pass
+    return None
+
+
+def _overlay_matrix_values(addr: int):
+    data = _overlay_span(addr, 0x30)
+    if data is None:
+        return None
+    return struct.unpack(">12f", data)
+
+
 def rb(addr: int) -> int:
     v = rd32(addr & ~3)
     if v is None:
@@ -2116,6 +2134,9 @@ def _valid_matrix_ptr(ptr: int) -> bool:
 
 
 def _read_matrix_3x4(matrix_ptr: int) -> Optional[Tuple[float, ...]]:
+    values = _overlay_matrix_values(matrix_ptr)
+    if values is not None:
+        return values if all(math.isfinite(v) for v in values) else None
     vals: List[float] = []
     for off in range(0, 0x30, 4):
         raw = rd32(matrix_ptr + off)
@@ -2168,6 +2189,11 @@ def _matrix_transform_point(matrix_ptr: int, lx: float, ly: float, lz: float,
     #   [r00 r01 r02 tx]
     #   [r10 r11 r12 ty]
     #   [r20 r21 r22 tz]
+    if values is None:
+        raw_values = _overlay_matrix_values(matrix_ptr)
+        if raw_values is not None:
+            # Match _rf's existing nonfinite-to-zero policy.
+            values = tuple(v if math.isfinite(v) else 0.0 for v in raw_values)
     if values is not None:
         return (
             values[0] * lx + values[1] * ly + values[2] * lz + values[3],
@@ -8140,8 +8166,9 @@ def get_projectile_actors():
     seen = set()
     table_seen = set()
 
+    table = _overlay_span(ACTOR_TABLE, ACTOR_MAX * 4)
     for i in range(ACTOR_MAX):
-        ptr = rd32(ACTOR_TABLE + i * 4)
+        ptr = struct.unpack_from(">I", table, i * 4)[0] if table is not None else rd32(ACTOR_TABLE + i * 4)
         if ptr is None:
             continue
         if not (0x91000000 <= ptr <= 0x94000000):
@@ -8260,11 +8287,16 @@ def _matrix_radius_scale(matrix_ptr: int) -> float:
     if not (0x90000000 <= int(matrix_ptr or 0) < 0x94000000):
         return 1.0
     try:
-        rows = [
-            (_rf(matrix_ptr + 0x00), _rf(matrix_ptr + 0x04), _rf(matrix_ptr + 0x08)),
-            (_rf(matrix_ptr + 0x10), _rf(matrix_ptr + 0x14), _rf(matrix_ptr + 0x18)),
-            (_rf(matrix_ptr + 0x20), _rf(matrix_ptr + 0x24), _rf(matrix_ptr + 0x28)),
-        ]
+        values = _overlay_matrix_values(matrix_ptr)
+        if values is not None:
+            values = tuple(v if math.isfinite(v) else 0.0 for v in values)
+            rows = [values[0:3], values[4:7], values[8:11]]
+        else:
+            rows = [
+                (_rf(matrix_ptr + 0x00), _rf(matrix_ptr + 0x04), _rf(matrix_ptr + 0x08)),
+                (_rf(matrix_ptr + 0x10), _rf(matrix_ptr + 0x14), _rf(matrix_ptr + 0x18)),
+                (_rf(matrix_ptr + 0x20), _rf(matrix_ptr + 0x24), _rf(matrix_ptr + 0x28)),
+            ]
         scales = [math.sqrt(sum(v * v for v in row)) for row in rows]
         sane = [v for v in scales if math.isfinite(v) and 0.05 <= v <= 20.0]
         return max(sane) if sane else 1.0
@@ -8301,9 +8333,16 @@ def _read_linked_collider_object(
     if not (0x90000000 <= linked < 0x94000000):
         return []
 
-    collider_type = int(rd32(linked + LINKED_COLLIDER_OFF_TYPE) or 0)
-    shapes = int(rd32(linked + LINKED_COLLIDER_OFF_SHAPES) or 0) & 0xFFFFFFFF
-    count = int(rd32(linked + LINKED_COLLIDER_OFF_COUNT) or 0)
+    header = _overlay_span(linked + LINKED_COLLIDER_OFF_TYPE,
+                           LINKED_COLLIDER_OFF_COUNT - LINKED_COLLIDER_OFF_TYPE + 4)
+    if header is not None:
+        collider_type = struct.unpack_from(">I", header, 0)[0]
+        shapes = struct.unpack_from(">I", header, LINKED_COLLIDER_OFF_SHAPES - LINKED_COLLIDER_OFF_TYPE)[0]
+        count = struct.unpack_from(">I", header, LINKED_COLLIDER_OFF_COUNT - LINKED_COLLIDER_OFF_TYPE)[0]
+    else:
+        collider_type = int(rd32(linked + LINKED_COLLIDER_OFF_TYPE) or 0)
+        shapes = int(rd32(linked + LINKED_COLLIDER_OFF_SHAPES) or 0) & 0xFFFFFFFF
+        count = int(rd32(linked + LINKED_COLLIDER_OFF_COUNT) or 0)
     stride = {
         LINKED_COLLIDER_TYPE_SPHERE: LINKED_SPHERE_STRIDE,
         LINKED_COLLIDER_TYPE_LINE: LINKED_LINE_STRIDE,
@@ -8314,8 +8353,12 @@ def _read_linked_collider_object(
     if not (1 <= count <= LINKED_COLLIDER_MAX_SHAPES):
         return []
 
-    owner = int(rd32(linked + 0x30) or 0) & 0xFFFFFFFF
-    target_ptr = int(rd32(linked + 0x34) or 0) & 0xFFFFFFFF
+    owner_target = _overlay_span(linked + 0x30, 8)
+    if owner_target is not None:
+        owner, target_ptr = struct.unpack(">II", owner_target)
+    else:
+        owner = int(rd32(linked + 0x30) or 0) & 0xFFFFFFFF
+        target_ptr = int(rd32(linked + 0x34) or 0) & 0xFFFFFFFF
     owner_slot = _owner_slot_name(owner)
     proj_id = 0
     if owner_slot is None and 0x90000000 <= actor < 0x94000000:

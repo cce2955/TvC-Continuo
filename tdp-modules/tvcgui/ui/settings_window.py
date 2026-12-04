@@ -157,14 +157,17 @@ def _show_window(root):
     win = tk.Toplevel(root)
     _WINDOW = win
     win.title("Continuo  |  Settings")
-    win.geometry("480x430")
-    win.resizable(False, False)
+    win.geometry("600x560")
+    win.resizable(True, True)
     win.configure(bg=BG)
     tk.Label(win, text="Settings & Sessions", bg=BG, fg=TEXT,
              font=("Segoe UI", 14, "bold")).pack(anchor="w", padx=18, pady=(17, 6))
     tk.Label(win, text="Settings archives include preferences and editable profiles.\n"
                        "Music files, dumps, logs and generated exports stay separate.",
              bg=BG, fg=MUTED, justify="left", font=("Segoe UI", 9)).pack(anchor="w", padx=18)
+    # CONTINUO_RECORDED_SESSION_RESTORED
+    from tvcgui.ui.recorded_session_window import open_window as open_recorded_session
+    _button(win, "Recorded session / Mission trace", open_recorded_session).pack(anchor="w", padx=18, pady=(8, 0))
     row = tk.Frame(win, bg=BG)
     row.pack(anchor="w", padx=18, pady=(13, 0))
     default_dir = Path(user_data_path()).parent
