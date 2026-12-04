@@ -70,7 +70,7 @@ DEFAULT_CAP = 50000
 BAR_SIZE = 10000
 RECENT_ATTACK_WINDOW_FRAMES = 8
 MAX_EVENT_HISTORY = 20000
-WRITE_INTERVAL_SEC = 0.75
+WRITE_INTERVAL_SEC = 3.0
 
 CSV_FIELDS = [
     "timestamp_utc",
@@ -279,17 +279,22 @@ def _read_doc(path: Path) -> dict:
     return value
 
 
-def _write_json_atomic(path: Path, doc: dict) -> bool:
+def _encode_checkpoint(doc: dict) -> str:
+    payload = dict(doc)
+    payload["version"] = PROFILE_VERSION
+    payload["sampling_mode"] = SAMPLING_MODE
+    payload["updated_utc"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    return json.dumps(payload, sort_keys=True, separators=(",", ":"))
+
+
+def _write_json_atomic(path: Path, doc: dict | str) -> bool:
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        payload = dict(doc)
-        payload["version"] = PROFILE_VERSION
-        payload["sampling_mode"] = SAMPLING_MODE
-        payload["updated_utc"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        encoded = doc if isinstance(doc, str) else _encode_checkpoint(doc)
         fd, tmp_name = tempfile.mkstemp(prefix=path.name + ".", suffix=".tmp", dir=str(path.parent))
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as handle:
-                json.dump(payload, handle, indent=2, sort_keys=True)
+                handle.write(encoded)
                 handle.write("\n")
             os.replace(tmp_name, path)
         finally:
@@ -730,7 +735,7 @@ class RuntimeMeterGenerationProfiler:
             dirty = bool(self._dirty)
             serial = int(self._change_serial)
             pending = list(self._pending_csv)
-            doc = json.loads(json.dumps(self.doc)) if dirty else None
+            doc = _encode_checkpoint(self.doc) if dirty else None
 
         json_ok = True
         csv_ok = True

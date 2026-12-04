@@ -213,7 +213,7 @@ OFF_PHASE_PROPERTY_B = 0x0360
 
 DEFAULT_POLL_HZ = 240.0
 MAX_EVENT_HISTORY = 20000
-WRITE_INTERVAL_SEC = 0.75
+WRITE_INTERVAL_SEC = 3.0
 
 PROPERTY_A_GUARD_BITS = {
     0x08: "Mid",
@@ -724,17 +724,22 @@ def _read_doc(path: Path) -> dict:
     return raw
 
 
-def _write_json_atomic(path: Path, doc: dict) -> bool:
+def _encode_checkpoint(doc: dict) -> str:
+    payload = dict(doc)
+    payload["version"] = PROFILE_VERSION
+    payload["sampling_mode"] = SAMPLING_MODE
+    payload["updated_utc"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    return json.dumps(payload, sort_keys=True, separators=(",", ":"))
+
+
+def _write_json_atomic(path: Path, doc: dict | str) -> bool:
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        payload = dict(doc)
-        payload["version"] = PROFILE_VERSION
-        payload["sampling_mode"] = SAMPLING_MODE
-        payload["updated_utc"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        encoded = doc if isinstance(doc, str) else _encode_checkpoint(doc)
         fd, tmp_name = tempfile.mkstemp(prefix=path.name + ".", suffix=".tmp", dir=str(path.parent))
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as handle:
-                json.dump(payload, handle, indent=2, sort_keys=True)
+                handle.write(encoded)
                 handle.write("\n")
             os.replace(tmp_name, path)
         finally:
@@ -1686,7 +1691,7 @@ class RuntimeAttackPropertyProfiler:
             if not dirty and not pending:
                 self._last_write = now
                 return True
-            doc_copy = json.loads(json.dumps(self.doc))
+            doc_copy = _encode_checkpoint(self.doc) if dirty else None
 
         json_ok = True
         csv_ok = True

@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-11-20T19:03:19",
+  "generated_at": "2026-12-04T09:34:48",
   "profiles": {
     "id_01_ken_the_eagle": {
       "char_id": 1,
@@ -11363,25 +11363,25 @@
           "attack_property": 9,
           "baroque_probe": "",
           "blockstun": 9,
-          "cancel_probe": "Special window @ 0x908AF280 / Normal route @ 0x908AF290: held [+0x13CC] & 0x00000001 -> 6B [0x010E] (branch 0x908AF2A0)",
+          "cancel_probe": "Special window @ 0x909716C0 / Normal route @ 0x909716D0: held [+0x13CC] & 0x00000001 -> 6B [0x010E] (branch 0x909716E0)",
           "cancel_window_count": 2,
           "cancel_windows": [
             {
-              "addr": 2425025152,
+              "addr": 2425820864,
               "kind": "special",
               "label": "Special window",
               "offset": 1016
             },
             {
-              "addr": 2425025168,
-              "branch_addr": 2425025184,
+              "addr": 2425820880,
+              "branch_addr": 2425820896,
               "input_field": 5068,
               "input_mask": 1,
               "input_source": "held",
               "kind": "normal",
               "label": "Normal route",
               "offset": 1032,
-              "target_abs": 2425039260,
+              "target_abs": 2425834972,
               "target_id": 270,
               "target_label": "6B [0x010E]",
               "target_rel": 115548
@@ -11434,39 +11434,39 @@
           "attack_property": 10,
           "baroque_probe": "",
           "blockstun": 12,
-          "cancel_probe": "Special window @ 0x908AF7FC / Normal route @ 0x908AF80C: held [+0x13CC] & 0x00000008 -> 2C [0x0105] (branch 0x908AF81C) / Normal route @ 0x908AF824: held [+0x13CC] & 0x00000001 -> 6C [0x0106] (branch 0x908AF834)",
+          "cancel_probe": "Special window @ 0x90971C3C / Normal route @ 0x90971C4C: held [+0x13CC] & 0x00000008 -> 2C [0x0105] (branch 0x90971C5C) / Normal route @ 0x90971C64: held [+0x13CC] & 0x00000001 -> 6C [0x0106] (branch 0x90971C74)",
           "cancel_window_count": 3,
           "cancel_windows": [
             {
-              "addr": 2425026556,
+              "addr": 2425822268,
               "kind": "special",
               "label": "Special window",
               "offset": 1196
             },
             {
-              "addr": 2425026572,
-              "branch_addr": 2425026588,
+              "addr": 2425822284,
+              "branch_addr": 2425822300,
               "input_field": 5068,
               "input_mask": 8,
               "input_source": "held",
               "kind": "normal",
               "label": "Normal route",
               "offset": 1212,
-              "target_abs": 2425031556,
+              "target_abs": 2425827268,
               "target_id": 261,
               "target_label": "2C [0x0105]",
               "target_rel": 107844
             },
             {
-              "addr": 2425026596,
-              "branch_addr": 2425026612,
+              "addr": 2425822308,
+              "branch_addr": 2425822324,
               "input_field": 5068,
               "input_mask": 1,
               "input_source": "held",
               "kind": "normal",
               "label": "Normal route",
               "offset": 1236,
-              "target_abs": 2425033004,
+              "target_abs": 2425828716,
               "target_id": 262,
               "target_label": "6C [0x0106]",
               "target_rel": 109292
@@ -11519,11 +11519,11 @@
           "attack_property": 12,
           "baroque_probe": "",
           "blockstun": 15,
-          "cancel_probe": "Special window @ 0x908AFEBC",
+          "cancel_probe": "Special window @ 0x909722FC",
           "cancel_window_count": 1,
           "cancel_windows": [
             {
-              "addr": 2425028284,
+              "addr": 2425823996,
               "kind": "special",
               "label": "Special window",
               "offset": 1520
@@ -11576,11 +11576,11 @@
           "attack_property": 33,
           "baroque_probe": "",
           "blockstun": 9,
-          "cancel_probe": "Special window @ 0x908B0410",
+          "cancel_probe": "Special window @ 0x90972850",
           "cancel_window_count": 1,
           "cancel_windows": [
             {
-              "addr": 2425029648,
+              "addr": 2425825360,
               "kind": "special",
               "label": "Special window",
               "offset": 1156
@@ -11633,25 +11633,25 @@
           "attack_property": 10,
           "baroque_probe": "",
           "blockstun": 12,
-          "cancel_probe": "Special window @ 0x908B0AB4 / Normal route @ 0x908B0AC4: held [+0x13CC] & 0x00000001 -> 3C [0x0108] (branch 0x908B0AD4)",
+          "cancel_probe": "Special window @ 0x90972EF4 / Normal route @ 0x90972F04: held [+0x13CC] & 0x00000001 -> 3C [0x0108] (branch 0x90972F14)",
           "cancel_window_count": 2,
           "cancel_windows": [
             {
-              "addr": 2425031348,
+              "addr": 2425827060,
               "kind": "special",
               "label": "Special window",
               "offset": 1492
             },
             {
-              "addr": 2425031364,
-              "branch_addr": 2425031380,
+              "addr": 2425827076,
+              "branch_addr": 2425827092,
               "input_field": 5068,
               "input_mask": 1,
               "input_source": "held",
               "kind": "normal",
               "label": "Normal route",
               "offset": 1508,
-              "target_abs": 2425034468,
+              "target_abs": 2425830180,
               "target_id": 264,
               "target_label": "3C [0x0108]",
               "target_rel": 110756
@@ -11704,11 +11704,11 @@
           "attack_property": 36,
           "baroque_probe": "",
           "blockstun": 15,
-          "cancel_probe": "Special window @ 0x908B105C",
+          "cancel_probe": "Special window @ 0x9097349C",
           "cancel_window_count": 1,
           "cancel_windows": [
             {
-              "addr": 2425032796,
+              "addr": 2425828508,
               "kind": "special",
               "label": "Special window",
               "offset": 1240
@@ -11736,7 +11736,7 @@
           "meter": 150,
           "move_name": "2C",
           "move_name_source": "lookup",
-          "multi_hit_count": 0,
+          "multi_hit_count": 1,
           "normal_confirmed": true,
           "property_probe_count": 8,
           "recovery": 28,
@@ -11761,11 +11761,11 @@
           "attack_property": 20,
           "baroque_probe": "",
           "blockstun": 15,
-          "cancel_probe": "Special window @ 0x908B1600",
+          "cancel_probe": "Special window @ 0x90973A40",
           "cancel_window_count": 1,
           "cancel_windows": [
             {
-              "addr": 2425034240,
+              "addr": 2425829952,
               "kind": "special",
               "label": "Special window",
               "offset": 1236
@@ -11818,11 +11818,11 @@
           "attack_property": 12,
           "baroque_probe": "",
           "blockstun": 15,
-          "cancel_probe": "Special window @ 0x908B1A84",
+          "cancel_probe": "Special window @ 0x90973EC4",
           "cancel_window_count": 1,
           "cancel_windows": [
             {
-              "addr": 2425035396,
+              "addr": 2425831108,
               "kind": "special",
               "label": "Special window",
               "offset": 928

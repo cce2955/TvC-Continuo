@@ -2215,7 +2215,9 @@ def legacy_main():
     # ------------------------------------------------------------------
     from tvcgui.runtime import state_service as runtime_v2
     runtime_v2.install_hooks()
+    from tvcgui.runtime.deferred_work import set_research_mission_active  # CONTINUO_V213
     while running:
+        set_research_mission_active(bool(mission_mgr.active_slot))
         runtime_v2.sample()
         _frame_perf_start = time.perf_counter()
         now  = time.time()

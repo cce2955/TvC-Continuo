@@ -254,12 +254,13 @@ class ProjectileMoveLevelDetector:
         self._latest_live: list[dict[str, Any]] = []
         self._poll_running = False
         self._last_poll_start = 0.0
+        self._poll_generation = 0  # CONTINUO_V213
 
     def reset(self) -> None:
         with self._lock:
             self._slots.clear()
             self._latest_live = []
-            self._poll_running = False
+            self._poll_generation += 1
             self._last_poll_start = 0.0
 
     def _character_info(self, snap: dict[str, Any]) -> tuple[int, str, str | None]:
@@ -316,7 +317,7 @@ class ProjectileMoveLevelDetector:
                 prepared = []
             with self._lock:
                 current = self._slots.get(slot)
-                if current is None or current.scan_generation != generation:
+                if current is not state or current.scan_generation != generation:
                     return
                 current.definitions = prepared
                 current.scanning = False
@@ -407,6 +408,7 @@ class ProjectileMoveLevelDetector:
             return
         self._poll_running = True
         self._last_poll_start = now
+        generation = self._poll_generation
 
         def worker() -> None:
             try:
@@ -414,7 +416,8 @@ class ProjectileMoveLevelDetector:
             except Exception:
                 records = []
             with self._lock:
-                self._latest_live = records
+                if generation == self._poll_generation:
+                    self._latest_live = records
                 self._poll_running = False
 
         threading.Thread(target=worker, name="projectile-level-live-poll", daemon=True).start()
@@ -646,16 +649,26 @@ class ProjectileMoveLevelDetector:
             return
         now = time.monotonic()
         with self._lock:
-            for slot, snap in snapshots.items():
-                if not isinstance(snap, dict):
-                    continue
+            # No loaded fighter means no projectile ownership can be resolved.
+            # Avoid idle pool reads and retire stale slot results.
+            valid = {
+                str(slot): snap for slot, snap in snapshots.items()
+                if isinstance(snap, dict) and 0x90000000 <= _int(snap.get("base"), 0) < 0x94000000
+            }
+            for slot in list(self._slots):
+                if slot not in valid:
+                    self._slots.pop(slot, None)
+            if not valid:
+                if self._latest_live or self._poll_running:
+                    self._latest_live = []
+                    self._poll_generation += 1
+                return
+            for slot, snap in valid.items():
                 state = self._slots.setdefault(str(slot), _SlotState())
                 self._schedule_scan(str(slot), snap, state)
             self._start_live_poll(now)
             records = list(self._latest_live)
-            for slot, snap in snapshots.items():
-                if not isinstance(snap, dict):
-                    continue
+            for slot, snap in valid.items():
                 state = self._slots.setdefault(str(slot), _SlotState())
                 self._select_live_match(str(slot), snap, state, records, now)
                 self._decorate_one(str(slot), snap, state, now)

@@ -268,8 +268,19 @@ _CHR_TBL_TO_SLOT = {
 }
 
 _DYNAMIC_CHR_TBL_CACHE: list[int] | None = None
+_CHR_TBL_DISCOVERY_LOCK = threading.Lock()  # CONTINUO_V213
 
 def _discover_chr_tbl_bases() -> list[int]:
+    # Fast path stays lock-free once discovery has published its result.
+    cached = _DYNAMIC_CHR_TBL_CACHE
+    if cached:
+        return list(cached)
+    # Only one worker may run the 64 MiB cold scan; the others reuse it.
+    with _CHR_TBL_DISCOVERY_LOCK:
+        return _discover_chr_tbl_bases_locked()
+
+
+def _discover_chr_tbl_bases_locked() -> list[int]:
     """Discover live chr_tbl bases from MEM2 instead of trusting old slot ranges.
 
     The projectile scanner originally used hard-coded chr_tbl bases from one

@@ -18,7 +18,7 @@ MissionManager remains the adapter for those responsibilities.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import Enum
 import re
 from typing import Callable, Iterable, Sequence
@@ -99,7 +99,7 @@ MASH_REQUIRED_COUNT = 3
 JUMP_CONFIRM_WINDOW_NS = 150_000_000
 PENDING_ACTION_FALLBACK_NS = int(45 * (1_000_000_000 / 60.0))
 BUFFERED_NEXT_HIT_MAX_NS = 55_000_000
-MISSION_RUNTIME_DIAGNOSTIC_REVISION = "recorded-hit-handoff-20261023"
+MISSION_RUNTIME_DIAGNOSTIC_REVISION = "v211-defender-hit-handoff"
 
 
 class AttemptPhase(str, Enum):
@@ -155,6 +155,7 @@ class RecentDamage:
     sequence: int
     timestamp_ns: int
     damage: int
+    event: MissionEvent
     consumed: bool = False
 
 
@@ -201,6 +202,7 @@ class AttemptState:
     last_advance_sequence: int = 0
     buffered_advances: int = 0
     recent_damage: list[RecentDamage] = field(default_factory=list)
+    recent_idle_recovery: dict[str, MissionEvent] = field(default_factory=dict)
     goal_damage: int = 0
     goal_hits: int = 0
     goal_blockstun_frames: int = 0
@@ -704,12 +706,26 @@ class MissionRuntimeV2:
             return int(event.action_id or 0) >= 0x100
         return False
 
+    def _recovery_after_damage(self, damage: RecentDamage) -> MissionEvent | None:
+        recovery = self._state.recent_idle_recovery.get(str(damage.event.slot))
+        if recovery is None or recovery.timestamp_ns <= damage.timestamp_ns:
+            return None
+        if recovery.fighter_base and damage.event.fighter_base and recovery.fighter_base != damage.event.fighter_base:
+            return None
+        return recovery
+
     def _recent_damage_for_action(self, action: MissionEvent, startup_frames: int) -> RecentDamage | None:
         for damage in reversed(self._state.recent_damage):
             if damage.consumed:
                 continue
             delta = int(action.timestamp_ns) - int(damage.timestamp_ns)
             if 0 <= delta <= PRE_ACTION_DAMAGE_NS:
+                recovery = self._recovery_after_damage(damage)
+                if recovery is not None and recovery.timestamp_ns <= action.timestamp_ns:
+                    # This move was sampled after the defender recovered. It
+                    # cannot claim a damage edge from the abandoned exchange.
+                    damage.consumed = True
+                    continue
                 # Once a route is underway, a pre-action HP edge is far more
                 # likely to be a later hit of the preceding move. Ryu j.B and
                 # Chun Legs both do this. Only a near-simultaneous read of an
@@ -884,9 +900,24 @@ class MissionRuntimeV2:
         recent_damage = self._recent_damage_for_action(event, startup_frames)
         if recent_damage is not None:
             recent_damage.consumed = True
-            self._confirm_hit_continuity(step, event)
+            # The matched attacker identifies the move; the original DAMAGE
+            # event identifies the defender and its native reaction evidence.
+            recovery = self._recovery_after_damage(recent_damage)
+            self._confirm_hit_continuity(step, recent_damage.event)
             self._state.last_completed_action_id = int(event.action_id)
             self._advance(event, count_buffered=True)
+            if recovery is not None:
+                # The explicit recovery was published before the delayed
+                # attacker action, but occurred later in sample time. Replay
+                # it now that defender identity is known. Fence the consumed
+                # action as well, so an immediate reset cannot reuse it.
+                self._state.native_stun_live = False
+                self._state.special_reaction_live = False
+                self._state.reaction_live = False
+                self._begin_continuity_break(
+                    replace(recovery, sequence=max(recovery.sequence, event.sequence)),
+                    "recovery_idle",
+                )
             return
 
         timeout_ns = PENDING_ACTION_FALLBACK_NS
@@ -1040,6 +1071,7 @@ class MissionRuntimeV2:
             sequence=int(event.sequence),
             timestamp_ns=int(event.timestamp_ns),
             damage=int(event.damage),
+            event=event,
         )
         self._state.recent_damage.append(recent)
         del self._state.recent_damage[:-12]
@@ -1228,6 +1260,12 @@ class MissionRuntimeV2:
 
         if is_enemy and state.continuity_defender_slot and str(event.slot or "") != str(state.continuity_defender_slot):
             return
+        # Preserve authoritative full-packet idle edges even before the
+        # opening hit is attributed. The late ACTION may need this boundary.
+        if is_enemy and event.kind == EVENT_RECOVERY_IDLE and event.point_active is not False:
+            previous_recovery = state.recent_idle_recovery.get(str(event.slot))
+            if previous_recovery is None or event.timestamp_ns > previous_recovery.timestamp_ns:
+                state.recent_idle_recovery[str(event.slot)] = event
         if is_enemy and not state.continuity_defender_slot and event.kind not in (
             EVENT_HITSTUN_BEGIN, EVENT_MEGACRASH_BEGIN, EVENT_REACTION_BEGIN,
         ):

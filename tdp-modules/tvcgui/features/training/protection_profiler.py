@@ -169,16 +169,21 @@ def _read_doc(path: Path) -> dict:
     return raw
 
 
-def _write_doc_atomic(path: Path, doc: dict) -> bool:
+def _encode_checkpoint(doc: dict) -> str:
+    payload = dict(doc)
+    payload["version"] = PROFILE_VERSION
+    payload["updated_utc"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    return json.dumps(payload, sort_keys=True, separators=(",", ":"))
+
+
+def _write_doc_atomic(path: Path, doc: dict | str) -> bool:
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        payload = dict(doc)
-        payload["version"] = PROFILE_VERSION
-        payload["updated_utc"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        encoded = doc if isinstance(doc, str) else _encode_checkpoint(doc)
         fd, tmp_name = tempfile.mkstemp(prefix=path.name + ".", suffix=".tmp", dir=str(path.parent))
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as handle:
-                json.dump(payload, handle, indent=2, sort_keys=True)
+                handle.write(encoded)
                 handle.write("\n")
             os.replace(tmp_name, path)
         finally:
@@ -478,7 +483,7 @@ class RuntimeProtectionProfiler:
         self._changed_pending = False
         self._writer = DeferredWorkLoop(
             lambda: self._write_pending(force=False),
-            interval=0.75,
+            interval=3.0,
             name="TvCProtectionWriter",
         )
         self._thread: Optional[threading.Thread] = None
@@ -495,7 +500,7 @@ class RuntimeProtectionProfiler:
             if not self.dirty and not force:
                 return False
             serial = int(self._change_serial)
-            doc_copy = json.loads(json.dumps(self.doc))
+            doc_copy = _encode_checkpoint(self.doc)
         ok = _write_doc_atomic(self.path, doc_copy)
         if ok:
             with self._lock:

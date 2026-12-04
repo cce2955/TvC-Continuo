@@ -59,7 +59,7 @@ OFF_REACTION_STACK = 0x4484
 OFF_REACTION_MODE = 0x4488
 
 QUIET_FRAMES_TO_CLOSE = 3
-WRITE_INTERVAL_SEC = 0.75
+WRITE_INTERVAL_SEC = 3.0
 MAX_SEQUENCE_HISTORY = 10000
 
 # System action IDs already identified by the project's universal action map.
@@ -219,17 +219,22 @@ def _read_doc(path: Path) -> dict:
     return doc
 
 
-def _write_json_atomic(path: Path, doc: dict) -> bool:
+def _encode_checkpoint(doc: dict) -> str:
+    payload = dict(doc)
+    payload["version"] = PROFILE_VERSION
+    payload["sampling_mode"] = SAMPLING_MODE
+    payload["updated_utc"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    return json.dumps(payload, sort_keys=True, separators=(",", ":"))
+
+
+def _write_json_atomic(path: Path, doc: dict | str) -> bool:
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        payload = dict(doc)
-        payload["version"] = PROFILE_VERSION
-        payload["sampling_mode"] = SAMPLING_MODE
-        payload["updated_utc"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        encoded = doc if isinstance(doc, str) else _encode_checkpoint(doc)
         fd, temp_name = tempfile.mkstemp(prefix=path.name + ".", suffix=".tmp", dir=str(path.parent))
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as handle:
-                json.dump(payload, handle, indent=2, sort_keys=True)
+                handle.write(encoded)
                 handle.write("\n")
             os.replace(temp_name, path)
         finally:
@@ -373,6 +378,7 @@ class RuntimeReactionStateProfiler:
         self._last_sequence: Dict[str, dict] = {}
         self._pending_csv: list[dict] = []
         self._dirty = False
+        self._change_serial = 0
         self._lock = threading.RLock()
         self._writer = DeferredWorkLoop(
             lambda: self._write_pending(force=False),
@@ -588,6 +594,7 @@ class RuntimeReactionStateProfiler:
             item["max_duration_frames"] = max(_safe_int(item.get("max_duration_frames"), duration), duration)
             self._pending_csv.append(dict(row))
             self._dirty = True
+            self._change_serial += 1
         self._writer.request()
         if self.emit_console:
             print(
@@ -662,25 +669,23 @@ class RuntimeReactionStateProfiler:
         with self._lock:
             if not self._dirty and not self._pending_csv:
                 return True
-            doc = json.loads(json.dumps(self.doc))
+            serial = self._change_serial
+            doc = _encode_checkpoint(self.doc) if self._dirty else None
             rows = list(self._pending_csv)
-        json_ok = _write_json_atomic(self.path, doc)
+        json_ok = doc is None or _write_json_atomic(self.path, doc)
         csv_ok = _append_csv(self.event_path, rows)
-        if json_ok and csv_ok:
-            with self._lock:
+        with self._lock:
+            if csv_ok:
                 del self._pending_csv[:len(rows)]
+            if json_ok and self._change_serial == serial:
                 self._dirty = False
-            return True
-        return False
+        return bool(json_ok and csv_ok)
 
     def flush(self) -> bool:
         return self._write_pending(force=True)
 
     def close(self) -> None:
-        try:
-            self.flush()
-        finally:
-            self._writer.close()
+        self._writer.close(final_callback=self.flush)
 
 
 __all__ = [
