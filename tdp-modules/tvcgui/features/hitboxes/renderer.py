@@ -962,26 +962,7 @@ def _dim_hitbox_color(color: Tuple[int, int, int]) -> Tuple[int, int, int]:
     )
 
 
-def _classic_plus_fill(color, active):
-    # Universal crimson attack palette in Classic+ only. Keep the interior
-    # solid and dark: color-key desktop transparency cannot blend with TvC.
-    # The incoming team/descriptor colors still serve legacy and debug views.
-    return (72, 16, 25) if active else (35, 13, 19)
-
-
-def _classic_plus_rim(active):
-    return (255, 57, 75) if active else (150, 54, 66)
-
-
-def _draw_classic_plus_circle(screen, center, radius, color, active):
-    fill = _classic_plus_fill(color, active)
-    pygame.draw.circle(screen, fill, center, radius)
-    if radius >= 2:
-        pygame.draw.circle(screen, _classic_plus_rim(active), center, radius,
-                           min(3 if active else 2, radius - 1))
-
-
-def _draw_attack_box(screen, bounds, color, active, outline_only=False, solid=False):
+def _draw_attack_box(screen, bounds, color, active):
     # The Windows overlay keys out black. Leave gaps in the fill so the
     # underlying fighters remain visible through a colored box.
     visible = bounds.clip(screen.get_clip())
@@ -990,14 +971,8 @@ def _draw_attack_box(screen, bounds, color, active, outline_only=False, solid=Fa
     rgb = color[:3]
     spacing = 4 if active else 6
     y0 = visible.top + (bounds.centery - visible.top) % spacing
-    if solid and not outline_only:
-        fill = _classic_plus_fill(color, active)
-        pygame.draw.rect(screen, fill, visible)
-        pygame.draw.rect(screen, _classic_plus_rim(active), bounds, min(3 if active else 2, max(1, (min(bounds.size) - 1) // 2)))
-        return
-    if not outline_only:
-        for y in range(y0, visible.bottom, spacing):
-            pygame.draw.line(screen, rgb, (visible.left, y), (visible.right - 1, y), 2 if active else 1)
+    for y in range(y0, visible.bottom, spacing):
+        pygame.draw.line(screen, rgb, (visible.left, y), (visible.right - 1, y), 2 if active else 1)
     pygame.draw.rect(screen, (18, 20, 30), bounds.inflate(2, 2), 1)
     pygame.draw.rect(screen, rgb, bounds, 3 if active else 2)
     if active and min(bounds.size) >= 9:
@@ -3138,7 +3113,7 @@ class Overlay:
         invuln=False,
         show_label=False,
     ):
-        """Draw physical colliders; native enabled state selects active brightness."""
+        """Draw the primary physical lane as a clean, team-colored glass ring."""
         result = self._project_hitbox(x, y, z, r)
         if result is None:
             return
@@ -3149,18 +3124,11 @@ class Overlay:
         if label not in self.hitbox_spawn_start:
             self.hitbox_spawn_start[label] = self.frame_index
 
-        classic_plus = getattr(self, "clean_geometry", False) and not getattr(self, "outline_attacks", False)
         if _hitbox_view_mode == "box":
             bounds = pygame.Rect(sx - rpx, sy - rpx, 2 * rpx + 1, 2 * rpx + 1)
-            _draw_attack_box(self.screen, bounds, color, is_active, getattr(self, "clean_geometry", False) and getattr(self, "outline_attacks", False), solid=classic_plus)
+            _draw_attack_box(self.screen, bounds, color, is_active)
             if invuln:
                 pygame.draw.rect(self.screen, (105, 255, 170), bounds.inflate(6, 6), 1)
-        elif classic_plus:
-            # No spawn shrink, alpha surface, or pulsing interior: the fill
-            # reaches the actual projected radius immediately on activation.
-            _draw_classic_plus_circle(self.screen, (sx, sy), rpx, color, is_active)
-            if invuln:
-                pygame.draw.circle(self.screen, (105, 255, 170), (sx, sy), rpx + 5, 2)
         else:
             age = self.frame_index - self.hitbox_spawn_start[label]
             spawn_t = min(1.0, age / float(max(1, HITBOX_SPAWN_FRAMES - 1)))
@@ -3174,12 +3142,11 @@ class Overlay:
 
             # Low-opacity glass fill keeps the model and hurtboxes readable.
             fill_alpha = 42 if is_active else 22
-            if (is_active and not getattr(self, "outline_attacks", False)) or not getattr(self, "clean_geometry", False):
-                pygame.draw.circle(surf, (r_c, g_c, b_c, 85 if is_active and getattr(self, "clean_geometry", False) else fill_alpha), (cx, cy), draw_rpx)
+            pygame.draw.circle(surf, (r_c, g_c, b_c, fill_alpha), (cx, cy), draw_rpx)
 
             # Soft outer bloom, then a dark separator and crisp team-color rim.
             bloom_alpha = int((34 if is_active else 18) + 24 * pulse_t)
-            pygame.draw.circle(surf, (r_c, g_c, b_c, bloom_alpha), (cx, cy), draw_rpx + 7, 1 if getattr(self, "clean_geometry", False) else 0)
+            pygame.draw.circle(surf, (r_c, g_c, b_c, bloom_alpha), (cx, cy), draw_rpx + 7)
             pygame.draw.circle(surf, (4, 8, 14, 185), (cx, cy), draw_rpx + 3, 4)
             pygame.draw.circle(surf, (r_c, g_c, b_c, 235 if is_active else 165), (cx, cy), draw_rpx + 1, 2)
             pygame.draw.circle(surf, (225, 242, 255, 155 if is_active else 90), (cx, cy), draw_rpx - 1, 1)
@@ -3381,8 +3348,7 @@ class Overlay:
             width = max(1, right - left)
             surf = pygame.Surface((width + 4, band_h + 34), pygame.SRCALPHA)
             band = pygame.Rect(2, 18, width, band_h)
-            if not getattr(self, "clean_geometry", False):
-                pygame.draw.rect(surf, (*accent, fill_alpha), band, border_radius=3)
+            pygame.draw.rect(surf, (*accent, fill_alpha), band, border_radius=3)
             pygame.draw.rect(surf, (*accent, 228), band, 2, border_radius=3)
             pygame.draw.line(surf, (*accent, 235), (2, 12), (2, 18 + band_h + 4), 2)
             pygame.draw.line(surf, (*accent, 235), (2 + width, 12), (2 + width, 18 + band_h + 4), 2)
@@ -3399,8 +3365,7 @@ class Overlay:
                 tsx, tsy, tr = projected_tip
                 marker = pygame.Surface((tr * 2 + 14, tr * 2 + 14), pygame.SRCALPHA)
                 mc = marker.get_width() // 2
-                if not getattr(self, "clean_geometry", False):
-                    pygame.draw.circle(marker, (*accent, 44), (mc, mc), tr)
+                pygame.draw.circle(marker, (*accent, 44), (mc, mc), tr)
                 pygame.draw.circle(marker, (*accent, 245), (mc, mc), tr, 2)
                 pygame.draw.circle(marker, (250, 252, 255, 205), (mc, mc), max(2, min(4, tr // 5)))
                 self.screen.blit(marker, (int(tsx) - mc, int(tsy) - mc))
@@ -3480,8 +3445,7 @@ class Overlay:
             surf = pygame.Surface((rail_w + pad * 2 + 6, height + 38), pygame.SRCALPHA)
             rail_x_px = pad + 3
             rail = pygame.Rect(rail_x_px, 20, rail_w, height)
-            if not getattr(self, "clean_geometry", False):
-                pygame.draw.rect(surf, (*accent, 46), rail, border_radius=3)
+            pygame.draw.rect(surf, (*accent, 46), rail, border_radius=3)
             pygame.draw.rect(surf, (*accent, 228), rail, 2, border_radius=3)
             pygame.draw.line(surf, (*accent, 235), (rail_x_px - 5, 20), (rail_x_px + rail_w + 5, 20), 2)
             pygame.draw.line(surf, (*accent, 235), (rail_x_px - 5, 20 + height), (rail_x_px + rail_w + 5, 20 + height), 2)
@@ -3635,7 +3599,7 @@ class Overlay:
                 layer_poly = layer_near + list(reversed(layer_far))
                 fill_alpha = int(round(14 + 16 * max(0.0, min(1.0, progress))))
                 line_alpha = int(round(78 + 92 * max(0.0, min(1.0, progress))))
-                if len(layer_poly) >= 3 and not getattr(self, "clean_geometry", False):
+                if len(layer_poly) >= 3:
                     pygame.draw.polygon(surf, (*color, fill_alpha), layer_poly)
                 if len(layer_far) >= 2:
                     pygame.draw.lines(surf, (*color, line_alpha), False, layer_far, 2)
@@ -3656,10 +3620,7 @@ class Overlay:
             far_points = [(int(row[2] - left), int(row[3] - top)) for row in projected]
             polygon = near_points + list(reversed(far_points))
             if len(polygon) >= 3:
-                if getattr(self, "clean_geometry", False):
-                    _draw_dashed_polygon(surf, (*accent, 200), polygon)
-                else:
-                    pygame.draw.polygon(surf, (*accent, 10 if temporal_projected else (24 if not touching else 34)), polygon)
+                pygame.draw.polygon(surf, (*accent, 10 if temporal_projected else (24 if not touching else 34)), polygon)
 
             # Individual rows make the varying X-at-Y relationship readable.
             for idx, (npx, npy, fpx, fpy) in enumerate(projected):
@@ -3678,7 +3639,7 @@ class Overlay:
             for px, py in far_points:
                 pygame.draw.circle(surf, (*accent, 205), (px, py), 2)
 
-            if self.font_small is not None and not getattr(self, "clean_geometry", False):
+            if self.font_small is not None:
                 source_tag = str(source_label or source_slot)
                 target_tag = f"  vs {target_slot}" if target_slot else ""
                 frame_tag = ""
@@ -3781,19 +3742,12 @@ class Overlay:
         sx, sy, rpx = result
         rpx = max(2, int(rpx))
 
-        if getattr(self, "clean_geometry", False) and not invuln and not highlight:
-            # Three pixels on normal-size circles, two on small circles.
-            # Preserve open interiors, including on the narrowest viewport.
-            rim = tuple(max(45, int(c * (0.95 if detail else 0.85))) for c in color[:3])
-            width = min(max(1, rpx - 1), 3 if rpx >= 16 else 2)
-            pygame.draw.circle(self.screen, rim, (sx, sy), rpx, width)
-        else:
-            surf = _get_cached_hurtbox_surface(rpx, color[:3], bool(highlight), bool(detail), bool(invuln))
-            cx = surf.get_width() // 2
-            cy = surf.get_height() // 2
-            self.screen.blit(surf, (sx - cx, sy - cy))
+        surf = _get_cached_hurtbox_surface(rpx, color[:3], bool(highlight), bool(detail), bool(invuln))
+        cx = surf.get_width() // 2
+        cy = surf.get_height() // 2
+        self.screen.blit(surf, (sx - cx, sy - cy))
 
-        if label and (highlight or show_label) and self.font_small is not None:
+        if (highlight or show_label) and self.font_small is not None:
             if highlight:
                 fg = (255, 245, 130)
             elif invuln:
@@ -3889,7 +3843,6 @@ class Overlay:
         r_c, g_c, b_c = color[:3]
         dark = (4, 9, 16)
         glass = (224, 244, 255)
-        classic_plus = getattr(self, "clean_geometry", False) and not getattr(self, "outline_attacks", False)
 
         if _hitbox_view_mode == "box":
             bounds = pygame.Rect(sx - rpx, sy - rpx, 2 * rpx + 1, 2 * rpx + 1)
@@ -3898,7 +3851,7 @@ class Overlay:
                 if start is not None:
                     bx, by, br = start
                     bounds.union_ip(pygame.Rect(bx - br, by - br, 2 * br + 1, 2 * br + 1))
-            _draw_attack_box(self.screen, bounds, color, True, getattr(self, "outline_attacks", False), solid=classic_plus)
+            _draw_attack_box(self.screen, bounds, color, True)
         elif sweep_x is not None and sweep_y is not None:
             try:
                 ex, ey, _depth_e, _focal_e = self.world_to_screen(x, y, z)
@@ -3914,55 +3867,29 @@ class Overlay:
                 p1 = (ex - min_x, ey - min_y)
                 cap = max(1, width // 2)
 
-                if getattr(self, "outline_attacks", False):
-                    theta = math.atan2(p1[1] - p0[1], p1[0] - p0[0])
-                    # Semicircular caps joined by the two tangent segments.
-                    outline = [(round(p0[0] + cap * math.cos(theta + math.pi/2 + math.pi*i/16)),
-                                round(p0[1] + cap * math.sin(theta + math.pi/2 + math.pi*i/16))) for i in range(17)]
-                    outline += [(round(p1[0] + cap * math.cos(theta - math.pi/2 + math.pi*i/16)),
-                                 round(p1[1] + cap * math.sin(theta - math.pi/2 + math.pi*i/16))) for i in range(17)]
-                    pygame.draw.lines(surf, (r_c, g_c, b_c, 235), True, outline, 2)
-                elif classic_plus:
-                    fill = _classic_plus_fill(color, True)
-                    rim = _classic_plus_rim(True)
-                    # Nested capsules keep the existing outer footprint.
-                    # For tiny capsules retain the dark center where possible.
-                    edge = min(3, max(0, (width - 1) // 2), max(0, cap - 1))
-                    outer = rim if edge else fill
-                    pygame.draw.line(surf, (*outer, 255), p0, p1, width)
-                    pygame.draw.circle(surf, (*outer, 255), p0, cap)
-                    pygame.draw.circle(surf, (*outer, 255), p1, cap)
-                    if edge:
-                        pygame.draw.line(surf, (*fill, 255), p0, p1, width - 2 * edge)
-                        pygame.draw.circle(surf, (*fill, 255), p0, cap - edge)
-                        pygame.draw.circle(surf, (*fill, 255), p1, cap - edge)
-                else:
-                    # Transparent glass body with a crisp, team-colored outline.
-                    pygame.draw.line(surf, (*dark, 175), p0, p1, width + 6)
-                    pygame.draw.circle(surf, (*dark, 175), p0, cap + 3)
-                    pygame.draw.circle(surf, (*dark, 175), p1, cap + 3)
-                    pygame.draw.line(surf, (r_c, g_c, b_c, 42), p0, p1, width)
-                    pygame.draw.circle(surf, (r_c, g_c, b_c, 42), p0, cap)
-                    pygame.draw.circle(surf, (r_c, g_c, b_c, 42), p1, cap)
-                    pygame.draw.line(surf, (r_c, g_c, b_c, 230), p0, p1, 2)
-                    pygame.draw.line(surf, (*glass, 150), p0, p1, 1)
-                    pygame.draw.circle(surf, (r_c, g_c, b_c, 235), p0, cap, 2)
-                    pygame.draw.circle(surf, (r_c, g_c, b_c, 235), p1, cap, 2)
-                    pygame.draw.circle(surf, (*glass, 130), p0, max(1, cap - 2), 1)
-                    pygame.draw.circle(surf, (*glass, 130), p1, max(1, cap - 2), 1)
+                # Transparent glass body with a crisp, team-colored outline.
+                pygame.draw.line(surf, (*dark, 175), p0, p1, width + 6)
+                pygame.draw.circle(surf, (*dark, 175), p0, cap + 3)
+                pygame.draw.circle(surf, (*dark, 175), p1, cap + 3)
+                pygame.draw.line(surf, (r_c, g_c, b_c, 42), p0, p1, width)
+                pygame.draw.circle(surf, (r_c, g_c, b_c, 42), p0, cap)
+                pygame.draw.circle(surf, (r_c, g_c, b_c, 42), p1, cap)
+                pygame.draw.line(surf, (r_c, g_c, b_c, 230), p0, p1, 2)
+                pygame.draw.line(surf, (*glass, 150), p0, p1, 1)
+                pygame.draw.circle(surf, (r_c, g_c, b_c, 235), p0, cap, 2)
+                pygame.draw.circle(surf, (r_c, g_c, b_c, 235), p1, cap, 2)
+                pygame.draw.circle(surf, (*glass, 130), p0, max(1, cap - 2), 1)
+                pygame.draw.circle(surf, (*glass, 130), p1, max(1, cap - 2), 1)
                 self.screen.blit(surf, (min_x, min_y))
             except Exception:
                 pass
-        elif classic_plus:
-            _draw_classic_plus_circle(self.screen, (sx, sy), rpx, color, True)
         else:
             pad = 12
             size = rpx * 2 + pad * 2
             surf = pygame.Surface((size, size), pygame.SRCALPHA)
             cx = cy = rpx + pad
             pygame.draw.circle(surf, (*dark, 180), (cx, cy), rpx + 4, 4)
-            if not getattr(self, "outline_attacks", False):
-                pygame.draw.circle(surf, (r_c, g_c, b_c, 65 if getattr(self, "clean_geometry", False) else 40), (cx, cy), rpx)
+            pygame.draw.circle(surf, (r_c, g_c, b_c, 40), (cx, cy), rpx)
             pygame.draw.circle(surf, (r_c, g_c, b_c, 230), (cx, cy), rpx + 1, 2)
             pygame.draw.circle(surf, (*glass, 145), (cx, cy), max(1, rpx - 2), 1)
             pygame.draw.circle(surf, (r_c, g_c, b_c, 25), (cx, cy), rpx + 7, 1)
@@ -4057,79 +3984,6 @@ def _slot_root_is_on_screen(overlay: Overlay, slot_base: int) -> bool:
         return False
 
 
-# CONTINUO_V223: observed damage + sampled XY intersections, NOT native descriptor attribution.
-def _contact_descriptor(h):
-    return (h.slot_base, h.index, h.desc_addr, h.matrix_ptr, h.raw_type,
-            h.local_x, h.local_y, h.local_z, h.radius)
-
-
-def _contact_candidates(target, hurts, attacks):
-    # Only truly active native player circles. No saved reach, no ghost geometry.
-    found = set()
-    for source, shapes in attacks.items():
-        if source not in {"P1", "P2", "P3", "P4"} or target not in {"P1", "P2", "P3", "P4"} or (source in {"P1", "P2"}) == (target in {"P1", "P2"}):
-            continue
-        for _, x, y, r, active in shapes:
-            if not active or not (0 < r and math.isfinite(r) and math.isfinite(x) and math.isfinite(y)):
-                continue
-            for h in hurts:
-                if math.hypot(x-h.x, y-h.y) < r+h.radius:
-                    found.add(_contact_descriptor(h))
-    return found
-
-
-class _ContactHighlights:
-    """Bounded two-pose observer. Avoids the expensive resolver-heap scan."""
-    def __init__(self):
-        self.previous = None
-        self.holds = {}
-
-    def update(self, now, identity, hp, hurtboxes, attacks):
-        previous = self.previous
-        if previous is None or previous[1] != identity or not (0 <= now-previous[0] <= 0.10):
-            self.holds.clear()
-            previous = None
-        for target, hurts in hurtboxes.items():
-            current = {_contact_descriptor(h) for h in hurts}
-            old = self.holds.get(target)
-            if old and (now >= old[0] or not current.intersection(old[1])):
-                self.holds.pop(target, None)
-            if not previous or target not in hp or target not in previous[2]:
-                continue
-            if not (0 < hp[target] < previous[2][target]):
-                if hp[target] > previous[2][target]:
-                    self.holds.pop(target, None)
-                continue
-            # Prefer same-poll geometry, otherwise previous coherent pose.
-            candidates = _contact_candidates(target, hurts, attacks)
-            if not candidates:
-                candidates = _contact_candidates(target, previous[3].get(target, ()), previous[4])
-            candidates &= current
-            if candidates:
-                self.holds[target] = (now+0.22, candidates)
-            else:
-                self.holds.pop(target, None)
-        for target in list(self.holds):
-            if target not in hp or target not in hurtboxes:
-                self.holds.pop(target, None)
-        self.previous = (now, identity, dict(hp), {k:tuple(v) for k,v in hurtboxes.items()},
-                         {k:tuple(v) for k,v in attacks.items()})
-
-    def active(self, target, now):
-        value = self.holds.get(target)
-        return value[1] if value and now < value[0] else set()
-
-
-def _draw_dashed_polygon(screen, color, points):
-    for a,b in zip(points, points[1:]+points[:1]):
-        dx,dy=b[0]-a[0],b[1]-a[1]
-        count=max(1,min(64,math.ceil(math.hypot(dx,dy)/12)))
-        for i in range(count):
-            start=i/count; end=(i+0.60)/count
-            pygame.draw.line(screen,color,(round(a[0]+dx*start),round(a[1]+dy*start)),
-                             (round(a[0]+dx*end),round(a[1]+dy*end)),1)
-
-
 class HitboxRenderer:
     def __init__(self) -> None:
         self.motion_filter = MotionFilter()
@@ -4141,7 +3995,6 @@ class HitboxRenderer:
         self.cached_projectiles: List[ProjectileActorState] = []
         self.attack_previews = {name: AttackShapePreview() for name in SLOT_BASES}
         self.sampled_attacks = {}
-        self._contact_highlights = _ContactHighlights()
         self.cached_hurtboxes: Dict[str, List[HurtboxState]] = {}
         self.cached_hit_contacts: List[HitContactState] = []
         self.hurt_counts: Dict[str, int] = {}
@@ -6946,7 +6799,6 @@ class HitboxRenderer:
         )
 
     def _clear_runtime_hitbox_state(self) -> None:
-        self._contact_highlights = _ContactHighlights()
         self.cached_projectiles.clear()
         self.sampled_attacks.clear()
         for preview in self.attack_previews.values():
@@ -7273,20 +7125,6 @@ class HitboxRenderer:
                 except Exception as slot_exc:
                     print(f"[SlotError] {name}: {slot_exc!r}")
 
-        if hitboxes_on and hurtboxes_on and bool(getattr(control, "highlight_contacts", True)):
-            visible = {k:v for k,v in self.cached_hurtboxes.items()
-                       if v and self.slot_renderable.get(k) and hurt_filter.get(k, True)}
-            hp = {}
-            for k in visible:
-                value = rd32(SLOT_BASES[k] + 0x28)
-                if isinstance(value, int) and 0 < value <= 10000000:
-                    hp[k] = value
-            identity = tuple((k, SLOT_BASES[k], self.last_char_ids.get(k)) for k in SLOT_BASES)
-            self._contact_highlights.update(time.monotonic(), identity, hp, visible,
-                                            {k:v[2] for k,v in self.sampled_attacks.items()})
-        else:
-            self._contact_highlights = _ContactHighlights()
-
         self._flush_range_profiles()
 
         # Never scan the broad resolver/contact pool during normal overlay play.
@@ -7315,8 +7153,6 @@ class HitboxRenderer:
          cam_depth_y, cam_depth_z, cam_depth_translate) = read_camera_frame(CAMERA)
 
         ov = self.overlay
-        ov.clean_geometry = bool(getattr(control, "outline_geometry", False)) and not bool(getattr(control, "show_debug", False))
-        ov.outline_attacks = ov.clean_geometry and bool(getattr(control, "outline_attacks", False))
         ov.screen = screen
         ov.cam_x = camx
         ov.cam_y = camy
@@ -7678,7 +7514,7 @@ class HitboxRenderer:
 
                     if hurt_view_mode == "clean":
                         detail = True
-                        show_label = (hurt.index in label_by_index) and not ov.clean_geometry
+                        show_label = (hurt.index in label_by_index)
                         label = label_by_index.get(hurt.index, hurt.label())
                         color = base_color
                     elif hurt_view_mode == "detailed":
@@ -8278,33 +8114,16 @@ class HitboxRenderer:
                 if int(marker.get("until_ms") or 0) < int(now_ms):
                     self._range_contact_markers.remove(marker)
                     continue
-                if debug_labels:
-                    ov.draw_range_contact_audit_marker(marker, witnessed=True)
+                ov.draw_range_contact_audit_marker(marker, witnessed=True)
             except Exception:
                 continue
         for marker in list(self._range_contact_expectations.values()):
             try:
-                if debug_labels and int(marker.get("until_ms") or 0) >= int(now_ms):
+                if int(marker.get("until_ms") or 0) >= int(now_ms):
                     ov.draw_range_contact_audit_marker(marker, witnessed=False)
             except Exception:
                 continue
 
-        # Paint candidates last so physical attack fills cannot obscure the hit region.
-        if hurtboxes_on and hitboxes_on and bool(getattr(control, "highlight_contacts", True)):
-            stamp = time.monotonic()
-            for target, hurts in self.cached_hurtboxes.items():
-                if not hurt_filter.get(target, True) or not self.slot_renderable.get(target, False):
-                    continue
-                selected = self._contact_highlights.active(target, stamp)
-                if not selected:
-                    continue
-                matches = [h for h in hurts if _contact_descriptor(h) in selected]
-                if not matches:
-                    continue
-                for i,h in enumerate(matches):
-                    region = classify_hurtbox_regions(hurts).get("region_by_index", {}).get(h.index,"other") if i == 0 else ""
-                    label = (f"EST. HIT: {region.upper()}" if len(matches)==1 else f"EST. HIT: {len(matches)} candidates") if i==0 else ""
-                    ov.draw_hurtbox(h.x,h.y,h.z,h.radius,(255,232,100),label,highlight=True,detail=True,show_label=bool(label))
         ov.draw_hud(self.last_counts, self.motion_filter, self.node_tracker, self.hurt_counts if hurtboxes_on else {})
 
 # ----------------------------

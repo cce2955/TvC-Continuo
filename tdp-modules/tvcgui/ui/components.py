@@ -581,6 +581,7 @@ def _command_dock_layout(width: int, tools_open: bool) -> tuple[dict[str, tuple[
         ("hud_btn", 100),
         ("info_set_btn", 104),
         ("settings_btn", 74),
+        ("character_tools", 126),
         ("win", 120),
         ("quick_display", 108),
         ("native_editor", 108),
@@ -710,6 +711,7 @@ class DockRegions:
     ruler_filter_rects: dict[str, pygame.Rect]
     character_select_visuals: pygame.Rect
     research_recorder: pygame.Rect
+    character_tools_rect: pygame.Rect
 
 
 def draw_top_command_dock(
@@ -752,6 +754,8 @@ def draw_top_command_dock(
     action_spoof_active: bool = False,
     tools_open: bool = False,
     tools_progress: float | None = None,
+    character_tools_open: bool = False,
+    character_tools_active: bool = False,
     mouse_pos: tuple[int, int],
     t_ms: int = 0,
 ) -> DockRegions:
@@ -856,6 +860,11 @@ def draw_top_command_dock(
     clear_card_btn_rect = off.copy()
     tools_btn_rect = off.copy()
     settings_btn_rect = hud["settings_btn"]
+    character_tools_rect = hud["character_tools"]
+    draw_glass_button(screen, character_tools_rect, "Character Tools", dockfont,
+        active=bool(character_tools_open or character_tools_active),
+        hover=character_tools_rect.collidepoint(mx,my), accent=GUI_CONFIRM,
+        fill=(31,46,40) if character_tools_active else (27,33,45), align="center")
     help_btn_rect = off.copy()
     # This button owns its click bridge, keeping the legacy dock return tuple
     # stable for existing HUD callers.
@@ -1121,6 +1130,9 @@ def draw_top_command_dock(
         help_accent = GUI_APP_ACCENT
         if hud_btn_rect.collidepoint(mx, my):
             help_tip = "Show the team HUD. Hitboxes, hurtboxes, and the range ruler have their own switches."
+        elif character_tools_rect.collidepoint(mx, my):
+            help_tip = "Character Tools: select PTX weapons and ammo, Saki ammo types, or Polimar emblems."
+            help_accent = GUI_CONFIRM
         elif interaction_card_btn_rect.collidepoint(mx, my):
             help_tip = "Hit and Block controls only the live interaction ribbon."
         elif combo_card_btn_rect.collidepoint(mx, my):
@@ -1248,6 +1260,7 @@ def draw_top_command_dock(
         ruler_filter_rects=ruler_filter_rects,
         character_select_visuals=_CHAR_SELECT_VISUALS_RECT,
         research_recorder=research_recorder_rect,
+        character_tools_rect=character_tools_rect,
     )
 
 

@@ -507,9 +507,6 @@ class MasterControl:
     show_tag_card: bool = False
     hud_info_set: str = "CORE"
     contextual_hud: bool = True
-    outline_geometry: bool = True
-    highlight_contacts: bool = True
-    outline_attacks: bool = False
     show_health: bool = True
     show_stun: bool = True
     show_inputs: bool = True

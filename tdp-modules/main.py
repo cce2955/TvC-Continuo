@@ -139,6 +139,24 @@ from tvcgui.ui.debug_panel import read_debug_flags, draw_debug_overlay
 
 from tvcgui.platform.dolphin import hook, rd8, rd32, wd8, wd32, wbytes, rbytes, set_emulated_write_quarantine
 from tvcgui.platform import dolphin as dolphin_platform
+from tvcgui.ptx_mechanics.host import MechanicsHost
+from tvcgui.ui.mechanics_panel import MechanicsPanel
+from tvcgui.ui.character_tools_input import CharacterToolsInput
+
+_ptx_host = None
+
+def _close_ptx_host():
+    global _ptx_host
+    host, _ptx_host = _ptx_host, None
+    if host is not None and not host.close():
+        message = "Character mechanics restoration or write verification failed. Fresh-boot the game before continuing."
+        print("[mechanics] " + message, flush=True)
+        if sys.platform == "win32":
+            try:
+                import ctypes
+                ctypes.windll.user32.MessageBoxW(None, message, "Continuo mechanics", 0x30)
+            except Exception:
+                pass
 from tvcgui.runtime.punish_training import (
     load_punish_trainer_config,
     save_punish_trainer_config,
@@ -1060,11 +1078,28 @@ def legacy_main():
     screen, font, smallfont = init_pygame()
     clock = pygame.time.Clock()
 
+    global _ptx_host
     attach_stop = threading.Event()
+    attach_generation = 0
+
+    def _ptx_attachment():
+        try:
+            if not dolphin_platform.dme.is_hooked(): return None
+            info = dolphin_platform.mem2_latch_info()
+            if not info.get("latched") or not info.get("pid"): return None
+            return (info["pid"], attach_generation, info.get("host_base"))
+        except Exception:
+            return None
+
+    _ptx_host = MechanicsHost(rbytes, wd32, _ptx_attachment)
+    ptx_panel = MechanicsPanel(_ptx_host)
+    character_tools_input = CharacterToolsInput(ptx_panel)
 
     def _attach_when_available():
+        nonlocal attach_generation
         while not attach_stop.is_set():
             if hook(stop_event=attach_stop):
+                attach_generation += 1
                 print("HUD: hooked Dolphin.", flush=True)
                 while not attach_stop.wait(0.5):
                     try:
@@ -3254,6 +3289,7 @@ def legacy_main():
         # ------------------------------------------------------------------
         # Rendering
         # ------------------------------------------------------------------
+        _ptx_host.tick()
         _frame_runtime_end = time.perf_counter()
         screen.fill(COL_BG)
         w, h = screen.get_size()
@@ -3449,9 +3485,23 @@ def legacy_main():
             action_spoof_active=punish_trainer_active,
             tools_open=bool(dock_tools_open),
             tools_progress=dock_tools_progress,
+            character_tools_open=_ptx_host.visible,
+            character_tools_active=bool(_ptx_host.controller and (_ptx_host.controller.jobs.jobs or _ptx_host.controller.pending or _ptx_host.view()["patched"] or _ptx_host.view()["resource_active"])),
             mouse_pos=(mx_h, my_h),
             t_ms=t_ms,
         )
+        # Character Tools owns its own mouse bridge, like the other top-dock
+        # buttons. Capture at dock time as well as accepting the event/edge
+        # already collected at the start of this frame. Do not wait for the
+        # generic post-render click chain or for a fighter to be detected.
+        _character_tools_owns_input, _character_tools_click = character_tools_input.frame_mouse(
+            button_rect=dock.character_tools_rect,
+            mouse_pos=pygame.mouse.get_pos(),
+            left_pressed=pygame.mouse.get_pressed(3)[0],
+            event_pos=mouse_clicked_pos,
+        )
+        if _character_tools_owns_input:
+            mouse_clicked_pos = mouse_right_clicked_pos = None
         _draw_dock_end = time.perf_counter()
 
         # Panel rects
@@ -3898,12 +3948,21 @@ def legacy_main():
             if _idle_status_text:
                 status_parts.append(_idle_status_text)
 
+        if _ptx_host.controller and (_ptx_host.controller.jobs.jobs or _ptx_host.view()["patched"] or _ptx_host.view()["resource_active"]):
+            status_parts.append("Character Tools active")
+        if _ptx_host.warning or _ptx_host.view()["selector_locked"] or _ptx_host.view()["resource_locked"]:
+            status_parts.append("Character Tools: check status / restart if required")
+
         draw_status_rail(
             screen,
             smallfont,
             text=" | ".join(status_parts),
         )
 
+        if _ptx_host.visible:
+            ptx_panel.draw(screen)
+            if _character_tools_click is not None:
+                ptx_panel.click(_character_tools_click)
         _draw_status_end = time.perf_counter()
         pygame.display.flip()
         _frame_draw_end = time.perf_counter()
@@ -3911,6 +3970,8 @@ def legacy_main():
         # ------------------------------------------------------------------
         # Click handling
         # ------------------------------------------------------------------
+        if _character_tools_owns_input:
+            mouse_clicked_pos = mouse_right_clicked_pos = None
         if mouse_clicked_pos is not None:
             mx, my = mouse_clicked_pos
 
@@ -4968,6 +5029,7 @@ def legacy_main():
         analysis_store.shutdown()
     except Exception as _match_save_error:
         print(f"[analysis] match summary save failed: {_match_save_error!r}", flush=True)
+    _close_ptx_host()
     attach_stop.set()
     attach_thread.join(timeout=0.5)
     try:
@@ -5059,6 +5121,7 @@ def main():
         runtime_v2.error('main',exc)
         raise
     finally:
+        _close_ptx_host()
         try:
             if getattr(tick_ko_control_auto,'v2_mode',None) in ('safe','full','restore_pending'):
                 from tvcgui.platform import dolphin as _runtime_io

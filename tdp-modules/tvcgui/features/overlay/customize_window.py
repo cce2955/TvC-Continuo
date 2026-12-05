@@ -41,7 +41,7 @@ def _show(root):
     win = tk.Toplevel(root)
     _WINDOW = win
     win.title("Continuo | Overlay Customizer")
-    win.geometry("550x760")
+    win.geometry("550x710")
     win.configure(bg="#0a111c")
     fg, bg, panel = "#e8f0f8", "#0a111c", "#122138"
     tk.Label(win, text="Overlay Customizer", bg=bg, fg=fg,
@@ -90,10 +90,7 @@ def _show(root):
                        font=("Segoe UI", 9)).grid(row=index // 2, column=index % 2, sticky="w", padx=(0, 35))
 
     # Presentation toggles are separate from the existing layer selection.
-    for key, label in (("contextual_hud", "Smart HUD: dim inactive telemetry rows"),
-                       ("outline_geometry", "Classic+ hitboxes: solid attacks, thicker body outlines"),
-                       ("highlight_contacts", "Estimated hit hurtbox: HP loss + overlap"),
-                       ("outline_attacks", "Outline-only attacks (requires Classic+)")):
+    for key, label in (("contextual_hud", "Smart HUD: dim inactive telemetry rows"),):
         var = tk.BooleanVar(value=data[key])
         checks[key] = var
         tk.Checkbutton(win, text=label, variable=var, command=save, bg=bg, fg=fg,

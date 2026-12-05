@@ -9,11 +9,7 @@ from tvcgui.core.paths import user_data_path
 
 FILE = Path(user_data_path("overlay", "overlay_customization.json"))
 DEFAULTS = {
-    # CONTINUO_V222: independent, reversible presentation options.
     "contextual_hud": True,
-    "outline_geometry": True,
-    "highlight_contacts": True,
-    "outline_attacks": False,
     "show_health": True,
     "show_stun": True,
     "show_inputs": True,
@@ -39,7 +35,7 @@ def _color(value, fallback):
 def normalize(data):
     data = data if isinstance(data, dict) else {}
     result = dict(DEFAULTS)
-    for key in ("contextual_hud", "outline_geometry", "highlight_contacts", "outline_attacks", "show_health", "show_stun", "show_inputs", "show_move_timing", "show_meter_rail", "edit_mode", "reduce_mission_motion"):
+    for key in ("contextual_hud", "show_health", "show_stun", "show_inputs", "show_move_timing", "show_meter_rail", "edit_mode", "reduce_mission_motion"):
         result[key] = bool(data.get(key, DEFAULTS[key]))
     override = data.get("show_damage_scaling")
     result["show_damage_scaling"] = None if override is None else bool(override)
