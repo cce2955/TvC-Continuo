@@ -2,8 +2,8 @@
 from tvcgui.ptx_mechanics.ammo import valid_count, MAX_AMMO
 
 class AmmoEntry:
-    def __init__(self, maximum=MAX_AMMO, noun="ammo count"):
-        self.maximum=maximum;self.noun=noun
+    def __init__(self, maximum=MAX_AMMO, noun="ammo count", minimum=1):
+        self.maximum=maximum;self.noun=noun;self.minimum=minimum
         self.cancel()
 
     def cancel(self):
@@ -18,9 +18,9 @@ class AmmoEntry:
 
     def value(self):
         if not self.text or not self.text.isascii() or not self.text.isdigit():
-            raise ValueError(f'Enter a whole {self.noun} from 1 to {self.maximum}.')
+            raise ValueError(f'Enter a whole {self.noun} from {self.minimum} to {self.maximum}.')
         n=int(self.text)
-        if not 1<=n<=self.maximum:raise ValueError(f'Enter a whole {self.noun} from 1 to {self.maximum}.')
+        if not self.minimum<=n<=self.maximum:raise ValueError(f'Enter a whole {self.noun} from {self.minimum} to {self.maximum}.')
         return n
 
     def poll(self, context, pressed, focused=True):

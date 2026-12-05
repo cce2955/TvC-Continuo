@@ -17,6 +17,8 @@ class MechanicsPanel:
         self.follow_active = True
         self.ammo_entry = AmmoEntry()
         self.heal_entry = AmmoEntry(500,"healing percentage")
+        self.orb_draft = [50,25,25]
+        self.orb_entry = AmmoEntry(100,"orb percentage",minimum=0)
 
     def _entry_context(self, bank):
         v=self.host.view(); c=self.host.controller
@@ -67,6 +69,24 @@ class MechanicsPanel:
             if self.heal_entry.poll(self._heal_context(),self._pressed_keys(),pygame.key.get_focused())=='submit':self._submit_heal()
         except Exception as e:self.notice=str(e)
 
+    def _orb_context(self, index):
+        v=self.host.view();c=self.host.controller
+        if not c or not c.snapshot or not v['fresh'] or v['orb_locked'] or not any(a['slot']==self.selected for a in v['sokis']):return None
+        return (index,self.host.token,self.host.orbs.identity(c.snapshot),self.selected)
+
+    def _submit_orb(self):
+        ctx=self.orb_entry.context
+        if not ctx or self._orb_context(ctx[0])!=ctx:
+            self.orb_entry.cancel();raise ValueError('Soki or battle changed; select color again')
+        self.orb_draft[ctx[0]]=self.orb_entry.value();self.orb_entry.cancel();self.notice=''
+
+    def _poll_orb(self):
+        ctx=self.orb_entry.context
+        if ctx is None:return
+        try:
+            if self.orb_entry.poll(self._orb_context(ctx[0]),self._pressed_keys(),pygame.key.get_focused())=='submit':self._submit_orb()
+        except Exception as e:self.notice=str(e)
+
     def _font(self, size):
         if size not in self.fonts:
             self.fonts[size] = pygame.font.SysFont('Segoe UI', size)
@@ -112,12 +132,15 @@ class MechanicsPanel:
         entries.update({slot:r['name'] for slot,r in resources.items()})
         rolls={r['slot']:r for r in v['rolls']}
         entries.update({slot:'Roll' for slot in rolls})
+        sokis={r['slot']:r for r in v['sokis']}
+        entries.update({slot:'Soki' for slot in sokis})
         try:self._selection(v,entries)
         except Exception as e:self.notice=str(e)
-        self._poll_ammo_entry();self._poll_heal_entry()
+        self._poll_ammo_entry();self._poll_heal_entry();self._poll_orb()
         v=self.host.view(); p=v['ptx']; choices=v['pending'] or v['choices']; fresh=v['fresh']
         resource=resources.get(self.selected)
         roll=rolls.get(self.selected)
+        soki=sokis.get(self.selected)
         fighters={a['slot']:a for a in v['fighters']}
         text('Character Tools',12,f=title)
         button(pygame.Rect(panel.right-234,yy(10),146,max(18,int(30*sy))),'Follow active: '+('ON' if self.follow_active else 'OFF'),('follow',),self.follow_active)
@@ -125,9 +148,30 @@ class MechanicsPanel:
         if entries:
             row(48,[(f'{slot} {name}'+(' *' if fighters.get(slot,{}).get('active') else ''),('select',slot),self.selected==slot,fresh) for slot,name in entries.items()])
         else:
-            text('Waiting for PTX-40A, Saki, Polimar or Roll in an active battle.',49,(163,187,211))
+            text('Waiting for PTX-40A, Saki, Polimar, Roll or Soki in an active battle.',49,(163,187,211))
         active=fighters.get(self.selected,{}).get('active')
-        if roll:
+        if soki:
+            slot=soki['slot'];n=soki['souls'];jobs=soki['jobs'];trans=soki['transformed']
+            can=fresh and trans and not v['soki_locked'];can_orb=fresh and not v['orb_locked']
+            text(f'Soki | {slot} | '+('Onimusha active' if trans else 'Normal form — transform naturally'),83,f=title)
+            text(f'Red souls: {n} / 7  |  Hyper Gauge: {soki["meter"]/10000:.2f} bars  |  Orbs in play: {soki["outstanding"]}',112)
+            row(136,[(str(i),('soki',slot,'souls',i,False),n==i and not jobs['souls'][1],can) for i in range(8)])
+            text('Maintain collected red souls at idle',170,(163,187,211),small)
+            row(190,[(f'Hold {i}',('soki',slot,'souls',i,True),jobs['souls']==(i,True),can) for i in range(1,8)]+[('Off',('soki_off',slot,'souls'),jobs['souls'][0] is None,True)])
+            text('Sustain Onimusha — minimum Hyper Gauge (bars)',224,(163,187,211),small)
+            row(244,[(f'{i} bar'+('s' if i!=1 else ''),('soki',slot,'floor',i*10000,True),jobs['floor'][0]==i*10000,can) for i in range(1,6)]+[('Off',('soki_off',slot,'floor'),jobs['floor'][0] is None,True)])
+            row(278,[(('Combat sustain: ON' if v['soki_combat'] else 'Combat sustain: OFF'),('soki_combat',not v['soki_combat']),v['soki_combat'],fresh)])
+            text('Orb creation — Red / Blue / Yellow',314,f=title)
+            applied=v['orb_weights']; pending=v['orb_pending']
+            text('Applied: '+ '/'.join(map(str,applied))+'%'+(' | Requested: '+ '/'.join(map(str,pending))+'%' if pending else ''),343)
+            presets=[('Natural',(50,25,25)),('Red only',(100,0,0)),('Blue only',(0,100,0)),('Yellow only',(0,0,100))]
+            row(365,[(label,('orb_preset',w),w==(pending or applied),can_orb) for label,w in presets])
+            row(398,[(name+' bias',('orb_preset',tuple(80 if i==j else 10 for j in range(3))),False,can_orb) for i,name in enumerate(('Red','Blue','Yellow'))])
+            editing=self.orb_entry.context
+            row(431,[(name+' '+((self.orb_entry.text or '0–100')+' |' if editing and editing[0]==i else str(self.orb_draft[i])+'%'),('orb_custom',i),bool(editing and editing[0]==i),can_orb) for i,name in enumerate(('Red','Blue','Yellow'))]+[('Set value' if editing else 'Apply custom',('orb_set',) if editing else ('orb_apply',),False,can_orb and (bool(editing) or sum(self.orb_draft)==100))])
+            text(f'Custom total: {sum(self.orb_draft)}% | '+('Enter/Set saves color; then Apply custom' if editing else v['orb_status']),466,(163,211,228),small)
+            text(v['soki_status'],486,(163,211,228),small)
+        elif roll:
             slot=roll['slot'];flags=roll['power_flags'];stacks=roll['puddle_stacks_raw'];jobs=roll['jobs']
             can=fresh and not v['roll_locked'];can_charge=can and flags in (0,1,2,3);can_puddles=can and 0<=stacks<=5
             text(f'Roll | {slot} | '+('Active fighter' if active else 'Partner'),83,f=title)
@@ -198,6 +242,8 @@ class MechanicsPanel:
             color=(244,188,104)
         elif not fresh:
             msg=v['read_status'] or v['status']; color=(244,188,104)
+        elif soki:
+            msg='Soul holds restore at idle; meter floor is not a native drain patch. Orb bias is shared.';color=(163,187,211)
         elif roll:
             msg='Charge and puddles restore at idle; healing rate applies to the next super.';color=(163,187,211)
         elif resource:
@@ -216,7 +262,16 @@ class MechanicsPanel:
             try:
                 if cmd[0] not in ('custom','custom_apply'): self.ammo_entry.cancel()
                 if cmd[0] not in ('heal_custom','heal_apply'): self.heal_entry.cancel()
-                if cmd[0]=='heal_custom':
+                if cmd[0] not in ('orb_custom','orb_set'):self.orb_entry.cancel()
+                if cmd[0]=='orb_custom':
+                    ctx=self._orb_context(cmd[1])
+                    if ctx is None:raise ValueError('Waiting for Soki')
+                    if self.orb_entry.context!=ctx:self.orb_entry.start(ctx,self._pressed_keys())
+                elif cmd[0]=='orb_set':self._submit_orb()
+                elif cmd[0]=='orb_apply':self.host.command('orb',tuple(self.orb_draft))
+                elif cmd[0]=='orb_preset':
+                    self.host.command('orb',cmd[1]);self.orb_draft=list(cmd[1])
+                elif cmd[0]=='heal_custom':
                     ctx=self._heal_context()
                     if ctx is None:raise ValueError('Waiting for Roll')
                     if self.heal_entry.context!=ctx:self.heal_entry.start(ctx,self._pressed_keys())

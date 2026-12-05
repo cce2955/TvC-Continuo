@@ -12,6 +12,8 @@ containers are only materialized after an explicit user action.
 
 from __future__ import annotations
 
+from .edit_history import tracked_call, EditHistory, session_history, SESSION_HISTORIES
+
 import json
 import math
 import struct
@@ -99,7 +101,7 @@ def _save_custom_columns(cols: list[str]) -> None:
 # and reads directly from the move dictionary.
 _TABLE_VIEW_GROUPS = {
     "core": (
-        "move", "startup", "active", "recovery", "damage", "stretch_len", "hits", "active2",
+        "move", "startup", "active", "recovery", "damage", "hb_main", "hits", "active2",
         "hitstun", "blockstun", "hitstop", "adv_block_observed", "adv_block_derived",
         "adv_hit_derived", "meter", "invuln", "armor",
     ),
@@ -118,8 +120,8 @@ _TABLE_VIEW_GROUPS = {
         "ground_kb", "ground_kb_y", "kb_x", "air_kb", "combo_kb_mod",
     ),
     "hitbox": (
-        "move", "stretch_part", "stretch_len", "stretch_width", "stretch_height",
-        "stretch_time", "hb_main", "hit_spark", "hits", "startup", "active",
+        "move", "hb_main", "hb", "stretch_part", "stretch_len", "stretch_width", "stretch_height",
+        "stretch_time", "hit_spark", "hits", "startup", "active",
     ),
     "projectile": tuple(dict.fromkeys((
         "move", "damage", "kb_x", "air_kb", "proj_emit_count",
@@ -202,7 +204,7 @@ _COLUMN_WIDTH = {
     "kb_x": 90,
     "air_kb": 90,
     "combo_kb_mod": 105,
-    "hb_main": 105,
+    "hb_main": 125, "hb": 220,
     "hit_spark": 105,
     "stretch_part": 105,
     "stretch_len": 105,
@@ -336,6 +338,7 @@ class LeanFrameDataWindow(FDCellEditorsMixin):
         self.move_to_tree_item = self._item_to_move  # compatibility with editors
         self._selected_move: dict | None = None
         self._selected_item: str | None = None
+        self._edit_history = EditHistory()
         self._dirty: set[tuple[int, str]] = set()
         self._dirty_refs: dict[tuple[int, str], tuple[dict, str]] = {}
         self._field_row_to_key: dict[str, str] = {}
@@ -407,10 +410,14 @@ class LeanFrameDataWindow(FDCellEditorsMixin):
         tools.grid(row=0, column=8, padx=(0, 6))
         menu = tk.Menu(tools, tearoff=False)
         menu.add_command(label="Copy move address", command=self._copy_selected_address)
+        menu.add_command(label="Save legacy semantic patch", command=self._save_patch)
         menu.add_command(label="Refresh display", command=self._refresh_selected_display)
-        menu.add_command(label="Live bone scanner", command=self._show_bones)
+        menu.add_command(label="Live bones and hitboxes", command=self._show_bones)
+        menu.add_command(label="Advanced raw bone scanner", command=self._show_raw_bones)
         tools.configure(menu=menu)
-        ttk.Button(bar, text="Save patch", style="ToolbarPrimary.TButton", command=self._save_patch).grid(row=0, column=11)
+        ttk.Button(bar, text="Undo", style="Toolbar.TButton", command=self._undo_edit).grid(row=0, column=9, padx=(0, 5))
+        ttk.Button(bar, text="Reset to default", style="Toolbar.TButton", command=self._reset_edits).grid(row=0, column=10, padx=(0, 5))
+        ttk.Button(bar, text="Export balance patch", style="ToolbarPrimary.TButton", command=self._export_balance_patch).grid(row=0, column=11)
 
         viewbar = ttk.Frame(bar, style="CommandBar.TFrame")
         viewbar.grid(row=1, column=0, columnspan=12, sticky="ew", pady=(7, 0))
@@ -419,7 +426,10 @@ class LeanFrameDataWindow(FDCellEditorsMixin):
                             state="readonly", width=18)
         view.pack(side="left", padx=(0, 8))
         view.bind("<<ComboboxSelected>>", lambda _e: self._change_view())
-        ttk.Button(viewbar, text="Edit normal size", command=self._edit_selected_reach).pack(side="left")
+        ttk.Button(viewbar, text="Geometry table", command=self._open_geometry_view).pack(side="left", padx=(0,5))
+        ttk.Button(viewbar, text="Edit hitbox position / size", command=self._edit_selected_geometry).pack(side="left", padx=(0,5))
+        ttk.Button(viewbar, text="Limb stretch", command=self._edit_selected_reach).pack(side="left", padx=(0,5))
+        ttk.Button(viewbar, text="Bones / hurtboxes", command=self._show_bones).pack(side="left")
 
         panes = ttk.Panedwindow(outer, orient="horizontal")
         panes.grid(row=2, column=0, sticky="nsew")
@@ -621,6 +631,7 @@ class LeanFrameDataWindow(FDCellEditorsMixin):
         self._search_var.trace_add("write", lambda *_: self._debounce_filter())
         self._field_search_var.trace_add("write", lambda *_: self._refresh_fields())
         self._scope_combo.bind("<<ComboboxSelected>>", lambda _e: self._apply_filters(reset_page=True))
+        self.root.bind("<Control-z>", lambda _e: self._undo_edit())
         self.root.bind("<Control-f>", lambda _e: self._focus_search())
         self.root.bind("<Escape>", lambda _e: self._clear_search())
 
@@ -705,6 +716,14 @@ class LeanFrameDataWindow(FDCellEditorsMixin):
 
     # --------------------------------------------------------------- Main table
 
+    def _open_geometry_view(self):
+        self._activate_view('hitbox')
+
+    def _edit_selected_hitbox(self):
+        if self._selected_move is None:
+            self._status_var.set('Select a move first.');return
+        self._edit_hitbox_main(self._selected_item,self._selected_move,'')
+
     def _change_view(self):
         view_key = _LABEL_TO_VIEW.get(self._view_var.get(), "core")
         self._activate_view(view_key)
@@ -728,6 +747,9 @@ class LeanFrameDataWindow(FDCellEditorsMixin):
 
     def _field_label(self, key: str) -> str:
         key = str(key)
+        if key == 'hb_main': return 'Hitbox radius / shapes'
+        if key == 'stretch_len': return 'Limb stretch length'
+        if key in ('hb_x','hb_y'): return 'Legacy raw offset (unverified)'
         override = str((self._label_overrides or {}).get(key) or "").strip()
         if override:
             return override
@@ -890,13 +912,21 @@ class LeanFrameDataWindow(FDCellEditorsMixin):
             try: return f"{int(v) & 0xFF} (0x{int(v) & 0xFF:02X})" if v is not None else ""
             except Exception: return _cheap_preview(v, 80)
         if col == "hb_main":
-            try: return f"{float(mv.get('hb_r')):.1f}" if mv.get("hb_r") is not None else ""
-            except Exception: return ""
+            if mv.get('hb_geometry_scanned'):
+                vals=mv.get('hb_candidates') or []
+                if not vals:return 'No packet'
+                return ' / '.join(f'{float(v):g}' for _,v in vals)
+            return 'Inspect…'
+        if col == 'hb':
+            if mv.get('hb_geometry_scanned'):
+                return ' | '.join(f'+0x{off:X}: {val:g}' for off,val in (mv.get('hb_candidates') or []))
+            return ''
+
         if col == "hit_spark": return U.fmt_hit_spark_ui(mv)
         if col == "stretch_part": return U.fmt_stretch_part_ui(mv)
         if col == "stretch_len":
             if mv.get("kind") == "normal" and not mv.get("stretch_packet_addr"):
-                return "Edit…"
+                return "Inspect…"
             return U.fmt_stretch_len_ui(mv)
         if col == "stretch_width": return U.fmt_stretch_width_ui(mv)
         if col == "stretch_height": return U.fmt_stretch_height_ui(mv)
@@ -936,6 +966,7 @@ class LeanFrameDataWindow(FDCellEditorsMixin):
         return "" if value is None else _cheap_preview(value, 180)
 
     def _render_page(self):
+        self._geometry_generation=getattr(self,"_geometry_generation",0)+1
         if self._closing:
             return
         keep_move = self._selected_move if isinstance(self._selected_move, dict) else None
@@ -977,6 +1008,7 @@ class LeanFrameDataWindow(FDCellEditorsMixin):
             self._selection_title_var.set("Select a move")
             self._selection_sub_var.set("No Dolphin reads occur when you browse.")
             self._clear_inspector()
+        if self._current_view_key=="hitbox":self._schedule_geometry_page()
 
     def _refresh_row(self, item: str, mv: dict):
         if not item or not self.tree.exists(item):
@@ -1005,11 +1037,17 @@ class LeanFrameDataWindow(FDCellEditorsMixin):
         kind = str(mv.get("kind") or "normal")
         if self._current_view_key == 'hitbox':
             writable = any(mv.get(key) for key in ('stretch_len_addr', 'stretch_width_addr', 'stretch_height_addr'))
-            hint = ("Double-click a reach value to edit this move."
-                    if writable else "Choose Edit normal size to look up this move’s reach packet.")
+            hint = ("Double-click radius or reach values to edit this move."
+                    if writable else "Edit hitbox size or Edit reach to inspect this move’s native geometry.")
         else:
             hint = f"{len(mv):,} cached fields"
         self._selection_sub_var.set(f"{kind}  |  {addr}  |  {hint}")
+        # Populate real radius data for the selected move even in the core view.
+        if not mv.get('hb_geometry_scanned'):
+            try:
+                from .geometry_tools import populate_geometry
+                populate_geometry(mv,self._read_move_geometry(mv));self._refresh_row(item,mv)
+            except (ValueError,OSError):pass
         # Only the visible inspector tab is populated.
         self._refresh_visible_inspector_tab()
         self._refresh_protection_timeline(mv)
@@ -1172,7 +1210,7 @@ class LeanFrameDataWindow(FDCellEditorsMixin):
     def _field_mode(self, mv: dict, key: str) -> str:
         if key in ("stretch_part", "stretch_len", "stretch_width", "stretch_height", "stretch_time"):
             return "EDIT" if mv.get(f"{key}_addr") else "READ"
-        if key in _STANDARD_EDITABLE:
+        if key in _STANDARD_EDITABLE or key in ("hb_r","hb_candidates"):
             return "EDIT"
         try:
             if FPI.is_projectile_row(mv) and FPI.projectile_editable(key):
@@ -1280,6 +1318,7 @@ class LeanFrameDataWindow(FDCellEditorsMixin):
 
         grouped: dict[str, list[tuple[str, str, str, str, str]]] = defaultdict(list)
         for key in keys:
+            if key in ("hb_x","hb_y") and not show_empty:continue
             present = key in mv
             value = mv.get(key) if present else None
             if not show_empty and _empty(value):
@@ -1403,7 +1442,7 @@ class LeanFrameDataWindow(FDCellEditorsMixin):
             messagebox.showerror("Invalid raw value", str(exc), parent=self.root)
             return
         try:
-            ok = wbytes(int(addr), blob)
+            ok = tracked_call(self, mv, wbytes, int(addr), blob)
         except Exception:
             ok = False
         if ok is False:
@@ -1428,6 +1467,8 @@ class LeanFrameDataWindow(FDCellEditorsMixin):
         if not key or not isinstance(mv, dict) or not item:
             self._status_var.set("Select a writable field first.")
             return
+        if key in ("hb_x","hb_y","hb_main","hb_r","hb_candidates"):
+            self._open_move_geometry(item,mv);return
         mode = self._field_mode(mv, key)
         if mode == "EDIT":
             current = self._display_field_value(key, mv.get(key))
@@ -1537,7 +1578,7 @@ class LeanFrameDataWindow(FDCellEditorsMixin):
             messagebox.showerror("Invalid value", "Use 0xHEX, decimal, f:<float>, or s:<signed integer>.", parent=self.root)
             return
         temp = {"operand_addr": addr, "operand_value": old}
-        if not write_u32_field_inline(temp, "operand_addr", "operand_value", raw):
+        if not tracked_call(self, mv, write_u32_field_inline, temp, "operand_addr", "operand_value", raw):
             messagebox.showerror("Write failed", "Could not write the native operand.", parent=self.root)
             return
         op["original_value_raw"] = op.get("original_value_raw", old)
@@ -1700,7 +1741,7 @@ class LeanFrameDataWindow(FDCellEditorsMixin):
                 raw = int(token, 0) & 0xFFFFFFFF
             payload = raw.to_bytes(4, "big")
             from tvcgui.platform.dolphin import wbytes
-            ok = wbytes(int(addr), payload)
+            ok = tracked_call(self, mv, wbytes, int(addr), payload)
         except Exception as exc:
             messagebox.showerror("Native word write", str(exc), parent=self.root)
             return
@@ -1813,40 +1854,138 @@ class LeanFrameDataWindow(FDCellEditorsMixin):
         if mv is self._selected_move:
             self._refresh_visible_inspector_tab()
 
+    def _edit_selected_geometry(self):
+        if self._selected_move is None:
+            self._status_var.set('Select a move first.');return
+        self._open_move_geometry(self._selected_item,self._selected_move)
+
+    def _open_move_geometry(self,item,mv):
+        try:
+            from tvcgui.platform.dolphin import rbytes,wbytes
+            from .geometry_tools import populate_geometry
+            from .geometry_window import open_move_geometry_window
+            context=self._geometry_table();bounds=self._geometry_bounds(mv,context[2])
+            def guard():
+                now=self._geometry_table()
+                if now[:2]!=context[:2] or self._geometry_bounds(mv,now[2])!=bounds:raise ValueError('Fighter or move ownership changed')
+            def get_packets():
+                guard();return self._read_move_geometry(mv,context)
+            def changed(row,values):
+                mv['hb_off']=row['offset'];populate_geometry(mv,get_packets())
+                self._refresh_row(item,mv);self._refresh_visible_inspector_tab()
+                if values[-1]!=row['radius']:self._after_cell_write(item,mv,'hb_main')
+                self._status_var.set('Shape changed; export verified geometry through Export balance patch.')
+            open_move_geometry_window(self.root,self._move_label(mv),get_packets,guard,rbytes,
+                wbytes,changed,
+                undo=self._undo_edit, reset=self._reset_edits, transaction=lambda f,*a: self._tracked_call(mv,f,*a))
+        except Exception as exc:self._status_var.set(str(exc));messagebox.showinfo('Move geometry',str(exc),parent=self.root)
+
     def _edit_selected_reach(self):
         if self._selected_move is None:
             self._status_var.set("Select a normal to edit its reach.")
             return
         self._edit_static_reach(self._selected_item, self._selected_move, "stretch_len")
 
-    def _read_static_reach(self, mv):
+    def _bound_actor(self, require_table=True):
         from tvcgui.core.constants import SLOTS, OFF_CHAR_ID
         from tvcgui.platform.dolphin import rd32, rbytes
-        from tvcgui.tools.scanners.fighter_resolver import SlotResolver
-        from tvcgui.tools.scanners.normal_scanner import (
-            CHR_TBL_PTR_OFF, CHR_TBL_READ_PAD_BEFORE, read_and_validate_chr_tbl, parse_chr_tbl_entries,
-        )
-        binding = binding_from_row(self.target_slot)
-        slot = next((p for label, p, _ in SLOTS if label == self.slot_label), None)
-        base, fresh = SlotResolver().resolve_base(slot) if slot else (None, False)
-        table = binding["chr_tbl_abs"]
-        if (not fresh or not base or base != binding["fighter_base_abs"] or not table
-                or rd32(base + OFF_CHAR_ID) != binding["char_id"]
-                or rd32(base + CHR_TBL_PTR_OFF) != table):
-            raise ValueError("The slot or move table changed. Reopen Frame Data for the current fighter.")
-        buf = read_and_validate_chr_tbl(table)
-        if not buf:
-            raise ValueError("The current fighter's action table is unavailable.")
-        entries = dict(parse_chr_tbl_entries(buf, table - CHR_TBL_READ_PAD_BEFORE, table))
-        start = mv.get("abs")
-        if not start or entries.get(mv.get("id")) != start:
-            raise ValueError("This row has no matching static action entry.")
-        end = min((addr for addr in entries.values() if addr > start), default=start)
-        if end <= start:
-            raise ValueError("The end of this static move could not be verified.")
-        packet = find_limb_stretch_packet(start, rbytes, scan_len=min(end - start, LIMB_STRETCH_SCAN_MAX))
-        if not packet:
-            raise ValueError("No reach packet was found within this move's verified bounds.")
+        from tvcgui.tools.scanners.normal_scanner import CHR_TBL_PTR_OFF, resolve_chr_tbl_from_live_memory
+        binding=binding_from_row(self.target_slot)
+        ptr=next((p for label,p,_ in SLOTS if label==self.slot_label),None)
+        base=rd32(ptr) if ptr else None
+        director=rd32(0x803EFB4C)
+        table=binding['chr_tbl_abs']
+        # Same slot source as normal_scanner.read_slots_from_constants; the
+        # generic resolver's 80k HP limit incorrectly rejects giant fighters.
+        if (not isinstance(base,int) or not 0x90000000<=base<=0x94000000-0x4664 or (require_table and not table) or rbytes(0x80000000,6)!=b'STKE08'
+                or not isinstance(director,int) or not (0x80000000<=director<=0x81800000-64 or 0x90000000<=director<=0x94000000-64) or rd32(director+12)!=4
+                or not binding['char_id'] or rd32(base+OFF_CHAR_ID)!=binding['char_id']
+                or binding['fighter_base_abs'] not in (None,base)):
+            raise ValueError('Fighter changed or unavailable; reopen Frame Data for the current fighter')
+        if require_table and rd32(base+CHR_TBL_PTR_OFF)!=table and resolve_chr_tbl_from_live_memory(base)!=table:
+            raise ValueError('Live action table changed; reopen Frame Data')
+        return base,table
+
+    def _geometry_table(self):
+        from tvcgui.tools.scanners.normal_scanner import CHR_TBL_READ_PAD_BEFORE,read_and_validate_chr_tbl,parse_chr_tbl_entries
+        base,table=self._bound_actor();buf=read_and_validate_chr_tbl(table)
+        if not buf:raise ValueError('Live action table could not be verified')
+        entries=dict(parse_chr_tbl_entries(buf,table-CHR_TBL_READ_PAD_BEFORE,table))
+        return base,table,entries
+
+    @staticmethod
+    def _geometry_bounds(mv,entries):
+        start=mv.get('abs')
+        if not start or entries.get(mv.get('id'))!=start:
+            raise ValueError('This row has no matching static action root')
+        end=min((a for a in entries.values() if a>start),default=start)
+        if end<=start:raise ValueError('Move end could not be verified')
+        return start,end
+
+    def _read_move_geometry(self,mv,context=None):
+        from tvcgui.platform.dolphin import rbytes
+        from .geometry_tools import exact,geometry_packets,MAX_SCAN
+        base,table,entries=context or self._geometry_table()
+        start,end=self._geometry_bounds(mv,entries)
+        if self._bound_actor()!=(base,table):raise ValueError('Fighter or table changed')
+        raw=exact(rbytes,start,min(end-start,MAX_SCAN))
+        return geometry_packets(raw,start)
+
+    def _schedule_geometry_page(self):
+        from .geometry_tools import populate_geometry
+        generation=self._geometry_generation
+        try:context=self._geometry_table()
+        except Exception as exc:self._status_var.set(str(exc));return
+        jobs=iter(list(self._item_to_move.items()))
+        def batch():
+            if generation!=self._geometry_generation or self._current_view_key!='hitbox' or not self.root.winfo_exists():return
+            try:
+                for _ in range(6):
+                    item,mv=next(jobs)
+                    try:packets=self._read_move_geometry(mv,context)
+                    except ValueError:continue
+                    populate_geometry(mv,packets);self._refresh_row(item,mv)
+                    if mv is self._selected_move:self._refresh_visible_inspector_tab()
+            except StopIteration:
+                self._status_var.set('Hitbox geometry loaded for verified static actions. Double-click a radius to edit.');return
+            except Exception as exc:self._status_var.set(str(exc));return
+            self.root.after(15,batch)
+        self.root.after_idle(batch)
+
+    def _edit_hitbox_main(self,item,mv,_current):
+        from tvcgui.platform.dolphin import rbytes,wbytes
+        from .geometry_tools import populate_geometry,set_radius
+        try:
+            context=self._geometry_table();packets=self._read_move_geometry(mv,context)
+            populate_geometry(mv,packets);self._refresh_row(item,mv)
+            if not packets:raise ValueError('No supported 35/0D geometry packet in this action; no guessed offset was written.')
+            # Choose a specific native shape; one semantic saved-patch entry per move.
+            listing='\n'.join(f"{i+1}: +0x{p['offset']:X} — {p['radius']:g} (bones {p['bones'][0]}/{p['bones'][1]})" for i,p in enumerate(packets[:40]))
+            if len(packets)>1:
+                idx=simpledialog.askinteger('Choose hitbox',listing+'\n\nSelect a shape number:',minvalue=1,maxvalue=len(packets),initialvalue=1,parent=self.root)
+                if idx is None:return
+                packet=packets[idx-1]
+            else:packet=packets[0]
+            value=simpledialog.askfloat('Edit hitbox radius',f"{self._move_label(mv)}\nGeometry at +0x{packet['offset']:X}\nNew radius (native script units)",initialvalue=packet['radius'],minvalue=0,maxvalue=100000,parent=self.root)
+            if value is None:return
+            def guard():
+                now=self._geometry_table()
+                if now[:2]!=context[:2] or self._geometry_bounds(mv,now[2])!=self._geometry_bounds(mv,context[2]):raise ValueError('Fighter or action ownership changed')
+            actual=tracked_call(self, mv, set_radius, rbytes,wbytes,packet,value,guard)
+            if actual is False:return
+            mv['hb_off']=packet['offset'];populate_geometry(mv,self._read_move_geometry(mv));self._after_cell_write(item,mv,'hb_main')
+            self._status_var.set(f'Verified geometry operand {actual:g} at 0x{packet["address"]:08X}. Applies when the shape is next created.')
+        except Exception as exc:self._status_var.set(str(exc));messagebox.showinfo('Hitbox radius',str(exc),parent=self.root)
+
+    def _edit_hitbox(self,item,mv,current):
+        self._edit_hitbox_main(item,mv,current)
+
+    def _read_static_reach(self, mv):
+        from tvcgui.platform.dolphin import rbytes
+        _base,_table,entries=self._geometry_table()
+        start,end=self._geometry_bounds(mv,entries)
+        packet=find_limb_stretch_packet(start,rbytes,scan_len=min(end-start,LIMB_STRETCH_SCAN_MAX))
+        if not packet:raise ValueError('No limb-stretch command in this move; use Edit hitbox position / size for actual reach geometry.')
         return packet
 
     def _edit_static_reach(self, item, mv, col):
@@ -1879,15 +2018,19 @@ class LeanFrameDataWindow(FDCellEditorsMixin):
             address = packet[field + "_addr"]
             if fresh[field + "_addr"] != address or fresh[field] != current:
                 raise ValueError("This move's reach changed while editing. Select it again.")
-            if not wbytes(address, payload):
+            if not tracked_call(self, mv, wbytes, address, payload):
                 raise ValueError("Dolphin did not accept the edit.")
             mv[col] = struct.unpack(fmt, payload)[0]
             self._after_cell_write(item, mv, col)
         except (ValueError, OverflowError, OSError, struct.error) as exc:
+            if 'No limb-stretch command' in str(exc):
+                self._open_move_geometry(item,mv);return
             self._status_var.set(str(exc))
             messagebox.showinfo(title, str(exc), parent=self.root)
 
     def _route_standard_edit(self, col_name: str, item: str, mv: dict, current_val: str) -> None:
+        if col_name in ("hb_r","hb_candidates","hb_main","hb","hb_x","hb_y"):
+            self._open_move_geometry(item,mv);return
         if col_name in _STRETCH_FIELDS:
             self._edit_static_reach(item, mv, col_name)
             return
@@ -1954,7 +2097,7 @@ class LeanFrameDataWindow(FDCellEditorsMixin):
         if text is None: return
         try:
             value = float(text) if typ == "f32" else int(text, 0)
-            ok = FPI.write_projectile_value(mv, col, value)
+            ok = tracked_call(self, mv, FPI.write_projectile_value, mv, col, value)
         except Exception as exc:
             messagebox.showerror("Invalid value", str(exc), parent=self.root); return
         if not ok:
@@ -1972,7 +2115,7 @@ class LeanFrameDataWindow(FDCellEditorsMixin):
         if text is None: return
         try:
             value = float(text) if typ == "f32" else int(text, 0)
-            ok = FSI.write_super_value(mv, col, value)
+            ok = tracked_call(self, mv, FSI.write_super_value, mv, col, value)
         except Exception as exc:
             messagebox.showerror("Invalid value", str(exc), parent=self.root); return
         if not ok:
@@ -2002,7 +2145,7 @@ class LeanFrameDataWindow(FDCellEditorsMixin):
         except Exception: cur = 0
         new = ask_integer_with_help(self.root, title="Edit Speed Modifier", prompt="New speed modifier byte (0-255)", help_text=get_field_help("speed_mod"), initialvalue=cur, minvalue=0, maxvalue=255, address=int(addr))
         if new is None: return
-        if write_speed_mod_inline(mv, int(new), U.WRITER_AVAILABLE):
+        if tracked_call(self, mv, write_speed_mod_inline, mv, int(new), U.WRITER_AVAILABLE):
             mv["speed_mod"] = int(new); self.tree.set(item, "speed_mod", U.fmt_speed_mod_ui(new)); self._after_cell_write(item, mv, "speed_mod")
         else:
             messagebox.showerror("Speed Modifier", "Failed to write speed modifier byte.", parent=self.root)
@@ -2033,7 +2176,7 @@ class LeanFrameDataWindow(FDCellEditorsMixin):
             messagebox.showerror("Invalid value", "Use decimal or 0xHEX.", parent=self.root); return
         try:
             from tvcgui.platform.dolphin import wbytes
-            wbytes(int(addr), bytes([value])); ok = True
+            ok = tracked_call(self, mv, wbytes, int(addr), bytes([value]))
         except Exception:
             ok = False
         if not ok:
@@ -2051,7 +2194,7 @@ class LeanFrameDataWindow(FDCellEditorsMixin):
         try: value = int(text.strip(), 0) & 0xFFFFFFFF
         except Exception:
             messagebox.showerror("Invalid value", "Use decimal or 0xHEX.", parent=self.root); return
-        if not write_u32_field_inline(mv, addr_key, key, value):
+        if not tracked_call(self, mv, write_u32_field_inline, mv, addr_key, key, value):
             messagebox.showerror("Write failed", f"Could not write {key}.", parent=self.root); return
         _dk = (id(mv), key); self._dirty.add(_dk); self._dirty_refs[_dk] = (mv, key); self._status_var.set(f"Wrote {key} = 0x{value:08X}")
 
@@ -2135,6 +2278,18 @@ class LeanFrameDataWindow(FDCellEditorsMixin):
             except Exception:
                 out[key] = str(value)
         return out
+
+    def _export_balance_patch(self):
+        from .portable_patch import build_entries
+        try:
+            chars,skipped=build_entries([e for h in SESSION_HISTORIES.values() for e in h.entries])
+            if not chars:raise ValueError(f'No portable move edits recorded ({skipped} unsupported edits).')
+            path=filedialog.asksaveasfilename(parent=self.root,title="Export balance patch",initialfile="Continuo_balance.json",defaultextension=".json",filetypes=[("Balance patch","*.json")])
+            if not path:return
+            with open(path,"w",encoding="utf-8") as f:json.dump({"schema":FDPatchRuntime.SCHEMA,"title":"Continuo balance patch","characters":chars},f,indent=2)
+            self._status_var.set(f'Exported {sum(len(c["changes"]) for c in chars.values())} verified move(s); {skipped} nonportable edit(s) skipped.')
+            messagebox.showinfo('Balance patch',f'Share the JSON with another updated Continuo user. Put it in fd_patches and load the matching character. {skipped} unsupported edit(s) excluded.',parent=self.root)
+        except Exception as exc:messagebox.showerror('Export balance patch',str(exc),parent=self.root)
 
     def _save_patch(self):
         if not self._dirty_refs:
@@ -2222,6 +2377,16 @@ class LeanFrameDataWindow(FDCellEditorsMixin):
     # ------------------------------------------------------------- Misc actions
 
     def _show_bones(self):
+        try:
+            from tvcgui.platform.dolphin import rbytes,wbytes
+            from .geometry_window import open_geometry_window
+            base,table=self._bound_actor(require_table=False)
+            def guard():
+                if self._bound_actor(require_table=False)!=(base,table):raise ValueError('Fighter changed; reopen Frame Data')
+            open_geometry_window(self.root,base,guard,rbytes,wbytes,self.slot_label)
+        except Exception as exc:messagebox.showerror('Bones',str(exc),parent=self.root)
+
+    def _show_raw_bones(self):
         if BoneScanner is None:
             messagebox.showerror("Bones", "Bone scanner is unavailable in this build.", parent=self.root)
             return
@@ -2328,7 +2493,8 @@ class LeanFrameDataWindow(FDCellEditorsMixin):
             if state.get("running") and scanner is not None:
                 if current_actor() != base:
                     tree.delete(*tree.get_children())
-                    status_var.set("The fighter changed or disconnected. Reopen Frame Data for the current fighter.")
+                    status_var.set("The fighter changed or disconnected. Waiting for the original fighter.")
+                    state["after"] = win.after(200, tick)
                     return
                 try: scanner.step(budget_blocks=max(16, min(512, parse(budget_var.get(), 96))))
                 except Exception: pass
@@ -2349,6 +2515,64 @@ class LeanFrameDataWindow(FDCellEditorsMixin):
                 win.after_cancel(state.pop("after"))
         win.bind("<Destroy>", cleanup)
         rebuild(); tick()
+
+    def _edit_owner(self):
+        from tvcgui.platform.dolphin import rd32, mem2_latch_info
+        base, table = self._bound_actor()
+        return (base, table, rd32(0x803EFB4C), mem2_latch_info().get('pid'), self.slot_label)
+
+    def _tracked_call(self, mv, fn, *args, **kwargs):
+        try:
+            owner = self._edit_owner()
+            self._edit_history=session_history(owner)
+            portable=None
+            try:
+                base,table,entries=self._geometry_table()
+                start,end=self._geometry_bounds(mv,entries)
+                portable={'character':str(self.target_slot.get('char_name') or self.slot_label), 'char_id':binding_from_row(self.target_slot)['char_id'], 'move_id':int(mv['id']), 'table_rel':start-table, 'start':start,'end':end}
+            except Exception:pass
+            dirty = {k:v for k,v in self._dirty_refs.items() if k[0] == id(mv)}
+            return self._edit_history.call(owner, mv, dirty, fn, *args, portable=portable, **kwargs)
+        except Exception as exc:
+            self._status_var.set(str(exc))
+            messagebox.showerror('Frame data edit', str(exc), parent=self.root)
+            return False
+
+    def _restore_edits(self, all_edits=False):
+        from tvcgui.platform.dolphin import rbytes, wbytes
+        try:self._edit_history=session_history(self._edit_owner())
+        except Exception as exc:self._status_var.set(str(exc));return False
+        if not self._edit_history.entries:
+            self._status_var.set('No edits recorded for the current live fighter.')
+            return False
+        if all_edits and not messagebox.askyesno('Reset to default',
+                'Restore all edits recorded for this fighter to their values before editing? Saved patch files are not deleted. Earlier or external changes are not included.', parent=self.root):
+            return False
+        try:
+            edits = self._edit_history.restore(self._edit_owner(), rbytes, wbytes, all_edits=all_edits)
+            for edit in reversed(edits):
+                for key in list(self._dirty_refs):
+                    if key[0] == id(edit.move): self._dirty_refs.pop(key)
+                self._dirty_refs.update(edit.dirty)
+                for mv in self._item_to_move.values():
+                    if mv is not edit.move and mv.get('abs')==edit.move.get('abs') and mv.get('id')==edit.move.get('id') and mv.get('_hit_segment_index')==edit.move.get('_hit_segment_index'):
+                        mv.update(edit.move)
+            self._dirty = set(self._dirty_refs)
+            for item, mv in self._item_to_move.items():
+                self._refresh_row(item, mv)
+            self._refresh_visible_inspector_tab()
+            self._status_var.set(f'Restored {len(edits)} recorded edit(s) in live memory.')
+            return True
+        except Exception as exc:
+            self._status_var.set(str(exc))
+            messagebox.showerror('Restore frame data', str(exc), parent=self.root)
+            return False
+
+    def _undo_edit(self):
+        return self._restore_edits()
+
+    def _reset_edits(self):
+        return self._restore_edits(all_edits=True)
 
     def _copy_selected_address(self):
         mv = self._selected_move

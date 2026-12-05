@@ -1091,7 +1091,7 @@ def legacy_main():
         except Exception:
             return None
 
-    _ptx_host = MechanicsHost(rbytes, wd32, _ptx_attachment)
+    _ptx_host = MechanicsHost(rbytes, wd32, _ptx_attachment, write_bytes=dolphin_platform.wbytes)
     ptx_panel = MechanicsPanel(_ptx_host)
     character_tools_input = CharacterToolsInput(ptx_panel)
 

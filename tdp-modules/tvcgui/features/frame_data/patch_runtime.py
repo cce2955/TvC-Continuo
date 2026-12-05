@@ -240,6 +240,12 @@ def find_patch_target_in_slot(slot_data: dict, entry: dict) -> tuple[dict | None
         return None, "missing moves"
 
     selector = entry.get("selector") or {}
+    if entry.get('group')=='verified_bytes':
+        from .binding import binding_from_row
+        bind=binding_from_row(slot_data)
+        if bind['char_id']!=_coerce_int(selector.get('char_id'),None):return None,'wrong character'
+        matches=[mv for mv in moves if isinstance(mv,dict) and mv.get('id')==_coerce_int(selector.get('move_id'),None) and mv.get('table_rel')==_coerce_int(selector.get('table_rel'),None)]
+        return (matches[0],'verified move') if len(matches)==1 else (None,'ambiguous or missing move')
     wanted_abs = parse_patch_abs(selector.get("abs") or (entry.get("addresses") or {}).get("abs"))
     wanted_id = _coerce_int(selector.get("move_id"), None)
     wanted_kind = selector.get("kind")
@@ -871,7 +877,7 @@ class PatchAutoloadController:
                     continue
                 slot_key = self._slot_apply_key(slot_data, char_key, patch.path)
                 if slot_key in self.loaded_slot_keys:
-                    entries_for_live.extend([e for e in changes if isinstance(e, dict)])
+                    entries_for_live.extend([e for e in changes if isinstance(e, dict) and e.get("group")!="verified_bytes"])
                     continue
 
                 # Apply animation swaps last so old ID selectors still find the
@@ -888,10 +894,16 @@ class PatchAutoloadController:
                         label = selector.get("move_label") or selector.get("abs") or entry.get("group") or "unknown"
                         result["failures"].append(f"{char_key}: not found: {label}")
                         continue
-                    ok, reason = apply_patch_change_to_move(mv, entry, write_to_dolphin=write_to_dolphin)
+                    if entry.get('group')=='verified_bytes':
+                        try:
+                            from .portable_patch import apply_live
+                            if not write_to_dolphin:raise ValueError('Live write mode required')
+                            apply_live(slot_data,mv,entry);ok,reason=True,'verified bytes'
+                        except Exception as exc:ok,reason=False,str(exc)
+                    else:ok, reason = apply_patch_change_to_move(mv, entry, write_to_dolphin=write_to_dolphin)
                     if ok:
                         result["applied"] += 1
-                        entries_for_live.append(entry)
+                        if entry.get("group")!="verified_bytes":entries_for_live.append(entry)
                     else:
                         result["skipped"] += 1
                         selector = entry.get("selector") or {}

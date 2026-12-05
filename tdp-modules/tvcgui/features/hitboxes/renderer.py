@@ -32,6 +32,7 @@ from tvcgui.core.paths import data_path, user_data_path
 from tvcgui.platform.dolphin import hook, rd32, rbytes
 from tvcgui.core.constants import CHAR_NAMES, RUNTIME_IMPACT_FREEZE_OFF, ATT_ID_OFF_PRIMARY
 from tvcgui.features.combat.move_id_map import lookup_move_name
+from tvcgui.features.hitboxes.camera_projection import GIANTS, MixedProjection, is_mixed_camera
 
 import json as _json
 
@@ -61,7 +62,7 @@ _hurtbox_filter = {"P1": True, "P2": True, "P3": True, "P4": True}
 _ruler_slot_filter = {"P1": True, "P2": True, "P3": True, "P4": True}
 _show_hurtboxes = True
 _hurtbox_view_mode = "clean"
-_hitbox_view_mode = "live"
+_hitbox_view_mode = "enhanced"
 _show_range_ruler = False
 # Active-frame samples are retained internally to build the two clean ruler
 # axes. They are no longer a separate on-screen Dynamic/ghost layer.
@@ -412,6 +413,9 @@ PROJECTILE_RADIUS_BY_ID = {
 
 # Physical hitboxes with radius above this world-unit value are skipped entirely.
 HITBOX_MAX_RENDER_RADIUS: float = 4.0
+# Confirmed active fighter shapes can be deliberately enlarged in Frame Data.
+# Preserve the old limit for provisional, inactive and unrelated geometry.
+ACTIVE_HITBOX_MAX_RENDER_RADIUS: float = 8.0
 
 PROJECTILE_POOLS = [
     0x91B15900,
@@ -578,6 +582,8 @@ def _normalize_hurtbox_view_mode(value: Any) -> str:
 
 def _normalize_hitbox_view_mode(value: Any) -> str:
     raw = str(value or "").strip().lower()
+    if raw == "enhanced":
+        return "enhanced"
     if raw == "box":
         return "box"
     if raw in {"ghost", "trail", "history"}:
@@ -2068,19 +2074,24 @@ class AttackShapePreview:
         self.pose = {}
         self.profile_preview = None
 
-    def sample(self, action, frame, profiled, boxes, slot=None, profile=None):
+    def sample(self, action, frame, profiled, boxes, slot=None, profile=None, live_only=False, enhanced=False):
         if action != self.action or (frame is not None and self.frame is not None and frame < self.frame):
             self.pose.clear()
             self.profile_preview = None
         self.action, self.frame = action, frame
         allocated = {i: (x, y, r) for i, (x, y, r, flag) in enumerate(boxes)
-                     if _hitbox_slot_allocated(flag) and 0.001 < r <= HITBOX_MAX_RENDER_RADIUS
+                     if _hitbox_slot_allocated(flag) and 0.001 < r <= (ACTIVE_HITBOX_MAX_RENDER_RADIUS if _hitbox_slot_enabled(flag) else HITBOX_MAX_RENDER_RADIUS)
                      and math.isfinite(x) and math.isfinite(y)}
         active = {i for i in allocated if _hitbox_slot_enabled(boxes[i][3])}
         if active:
             if action not in self.known_slots and len(self.known_slots) >= 256:
                 del self.known_slots[next(iter(self.known_slots))]
             self.known_slots.setdefault(action, set()).update(active)
+        if live_only:
+            # Use only current allocations; never recycle a previous pose or saved reach.
+            known = self.known_slots.get(action, set())
+            self.pose = {i: xyz for i, xyz in allocated.items() if i in known or i in active or (enhanced and profiled and len(allocated)==1)}
+            return [(i, *xyz, i in active) for i, xyz in sorted(self.pose.items())]
         known = self.known_slots.get(action)
         if known:
             self.pose = {i: xyz for i, xyz in self.pose.items() if i in known}
@@ -2504,23 +2515,25 @@ def read_camera_view_affine(layout: CameraLayout) -> Tuple[float, float, float, 
     )
 
 
-def read_camera_frame(layout: CameraLayout) -> Tuple[float, ...]:
-    """Capture camera position and view rows from one guest-memory instant."""
+def read_camera_snapshot(layout: CameraLayout):
+    """Read position, legacy affine and candidate 3x4 view in one span."""
     offsets = (
         layout.off_x, layout.off_y, layout.off_z, layout.off_w,
         CAMERA_VIEW_COS_OFF, CAMERA_VIEW_SIN_OFF, CAMERA_VIEW_Y_TRANSLATE_OFF,
         CAMERA_DEPTH_Y_COEFF_OFF, CAMERA_DEPTH_Z_COEFF_OFF, CAMERA_DEPTH_TRANSLATE_OFF,
     )
-    start = min(offsets)
-    end = max(offsets) + 4
     try:
-        blob = rbytes(layout.base + start, end - start)
+        blob = rbytes(layout.base, 0x3C)
     except Exception:
         blob = None
-    if blob is not None and len(blob) == end - start:
-        values = [struct.unpack_from(">f", blob, offset - start)[0] for offset in offsets]
-        return tuple(value if math.isfinite(value) else 0.0 for value in values)
-    return (*read_camera_pos(layout), *read_camera_view_affine(layout))
+    if blob is not None and len(blob) == 0x3C:
+        values = [struct.unpack_from(">f", blob, offset)[0] for offset in offsets]
+        return tuple(v if math.isfinite(v) else 0.0 for v in values), struct.unpack_from(">12f", blob, 0x0C)
+    return (*read_camera_pos(layout), *read_camera_view_affine(layout)), None
+
+
+def read_camera_frame(layout: CameraLayout) -> Tuple[float, ...]:
+    return read_camera_snapshot(layout)[0]
 
 
 def update_projectile_nodes(tracker):
@@ -2687,7 +2700,7 @@ def _legend_window_worker() -> None:
         set_hitbox_view_mode(mode)
         _refresh_hitbox_mode_buttons()
 
-    for _mode, _label in (("live", "Sphere"), ("box", "Box"), ("ghost", "Ghost")):
+    for _mode, _label in (("enhanced", "Enhanced"), ("live", "Precise"), ("box", "Box"), ("ghost", "Trail / Ghost")):
         btn = tk.Button(
             hitbox_mode_row,
             text=_label,
@@ -2702,7 +2715,7 @@ def _legend_window_worker() -> None:
         hitbox_mode_buttons[_mode] = btn
     _refresh_hitbox_mode_buttons()
 
-    tk.Label(root, text="Dim = move preview   Bright = enabled attack\nGhost shows earlier attack positions.", fg="#b8d8f0", bg="#101820", font=("Consolas", 9)).pack(anchor="w", padx=10, pady=(0, 6))
+    tk.Label(root, text="Dim = move preview   Bright = enabled attack\nEnhanced uses live allocations and short fading historical outlines.", fg="#b8d8f0", bg="#101820", font=("Consolas", 9)).pack(anchor="w", padx=10, pady=(0, 6))
 
     # Ruler visibility and source-slot filters live in the main command dock.
     # The legend stays read-only for range state so two separate buttons cannot
@@ -2902,6 +2915,12 @@ class Overlay:
         self.cam_y = 0.0
         self.cam_z = 0.0
         self.ref_cam_z = None
+        self.mixed_projection = None
+        self.mixed_camera = False
+        self._camera_trace_count = 0
+        self._camera_trace_last = 0.0
+        self._camera_trace_normal = False
+        self._camera_trace_path = None
         self.cam_view_cos = 1.0
         self.cam_view_sin = 0.0
         self.cam_view_y_translate = 0.0
@@ -3022,16 +3041,30 @@ class Overlay:
         # the normal projection path; no synthetic midpoint anchor is applied.
         self.giant_x_anchor = None
 
-    def world_to_screen(self, world_x: float, world_y: float, world_z: float):
-        """Single camera projection for normal and giant fighters.
+    def set_mixed_camera(self, fighters, matrix):
+        self.mixed_camera = is_mixed_camera(fighters)
+        self.mixed_projection = MixedProjection.from_view(matrix, self.cam_z) if self.mixed_camera else None
 
-        Giant mode is not given a fabricated midpoint, X/Y multiplier, or screen
-        offset.  It uses the same camera X/Y transform as ordinary fighters;
-        the only difference is the live camera distance (Z), exactly as the
-        game camera reports it.
-        """
-        if self.ref_cam_z is None and abs(self.cam_z) > 0.0001:
-            self.ref_cam_z = self.cam_z
+    def world_to_screen(self, world_x: float, world_y: float, world_z: float):
+        # Both fighters (and all projectile / ruler layers) use the same camera
+        # in mixed matches. Do not modify the known-good human-only path.
+        if self.mixed_projection is not None:
+            result = self.mixed_projection.project(
+                world_x, world_y, world_z, self.cx, self.cy,
+                self.cfg.baseline_ppu * GIANT_FALLBACK_REF_CAM_Z * self.viewport_scale,
+                self.stretch_factor)
+            if result is not None:
+                return result
+            # Behind-camera / invalid points should not appear as valid boxes.
+            return -100000, -100000, 1.0, 0.0
+        return self._legacy_world_to_screen(world_x, world_y, world_z)
+
+    def _legacy_world_to_screen(self, world_x: float, world_y: float, world_z: float):
+        """Original calibrated 2D path; retained for human-only matches/fallback."""
+        # A giant-first session must not permanently seed the human camera
+        # with the zoomed-out giant distance.
+        if self.ref_cam_z is None and 0.0001 < abs(self.cam_z) < GIANT_CAMERA_Z_THRESHOLD and not self.mixed_camera:
+            self.ref_cam_z = GIANT_FALLBACK_REF_CAM_Z
 
         effective_ref_cam_z = self.ref_cam_z
         # When launched directly in giant mode, seed from the ordinary camera
@@ -3081,15 +3114,17 @@ class Overlay:
         pygame.draw.line(self.screen, COL_DEBUG, (0, self.h // 2), (self.w, self.h // 2), 1)
         pygame.draw.line(self.screen, COL_DEBUG, (self.w // 2, 0), (self.w // 2, self.h), 1)
 
-    def _project_hitbox(self, x, y, z, r):
+    def _project_hitbox(self, x, y, z, r, *, active_fighter=False):
         if r <= 0.001 or not math.isfinite(r):
             return None
-        if r > HITBOX_MAX_RENDER_RADIUS:
+        if r > (ACTIVE_HITBOX_MAX_RENDER_RADIUS if active_fighter else HITBOX_MAX_RENDER_RADIUS):
             return None
         if not math.isfinite(x) or not math.isfinite(y):
             return None
         r = min(r, self.cfg.max_radius_units)
         sx, sy, depth, focal = self.world_to_screen(x, y, z)
+        if focal <= 0 or depth <= 0:
+            return None
         rpx = max(2, int((r / depth) * focal))
         if rpx <= 0 or rpx > 5000:
             return None
@@ -3114,7 +3149,7 @@ class Overlay:
         show_label=False,
     ):
         """Draw the primary physical lane as a clean, team-colored glass ring."""
-        result = self._project_hitbox(x, y, z, r)
+        result = self._project_hitbox(x, y, z, r, active_fighter=is_active)
         if result is None:
             return
         sx, sy, rpx = result
@@ -3132,7 +3167,7 @@ class Overlay:
         else:
             age = self.frame_index - self.hitbox_spawn_start[label]
             spawn_t = min(1.0, age / float(max(1, HITBOX_SPAWN_FRAMES - 1)))
-            draw_rpx = max(2, int(rpx * (0.82 + 0.18 * spawn_t)))
+            draw_rpx = max(2, int(rpx))
             pulse_t = 0.5 + 0.5 * math.sin(self.frame_index * HITBOX_ACTIVE_PULSE_SPEED) if is_active else 0.0
 
             pad = 16
@@ -3141,14 +3176,14 @@ class Overlay:
             cx = cy = size // 2
 
             # Low-opacity glass fill keeps the model and hurtboxes readable.
-            fill_alpha = 42 if is_active else 22
+            fill_alpha = (72 if is_active else 14) if _hitbox_view_mode == "enhanced" else (42 if is_active else 22)
             pygame.draw.circle(surf, (r_c, g_c, b_c, fill_alpha), (cx, cy), draw_rpx)
 
             # Soft outer bloom, then a dark separator and crisp team-color rim.
             bloom_alpha = int((34 if is_active else 18) + 24 * pulse_t)
             pygame.draw.circle(surf, (r_c, g_c, b_c, bloom_alpha), (cx, cy), draw_rpx + 7)
             pygame.draw.circle(surf, (4, 8, 14, 185), (cx, cy), draw_rpx + 3, 4)
-            pygame.draw.circle(surf, (r_c, g_c, b_c, 235 if is_active else 165), (cx, cy), draw_rpx + 1, 2)
+            pygame.draw.circle(surf, (r_c, g_c, b_c, 235 if is_active else 100), (cx, cy), draw_rpx + 1, 3 if is_active and _hitbox_view_mode=="enhanced" else 2)
             pygame.draw.circle(surf, (225, 242, 255, 155 if is_active else 90), (cx, cy), draw_rpx - 1, 1)
 
             # Active boxes get one restrained breathing ring, no yellow/orange blob.
@@ -3937,6 +3972,105 @@ class Overlay:
 
     def present(self):
         pygame.display.flip()
+
+
+def _camera_fighters(char_ids):
+    fighters = []
+    for slot, base in SLOT_BASES.items():
+        cid = int(char_ids.get(slot, 0) or 0)
+        if not 1 <= cid <= 30:
+            continue
+        try:
+            fighters.append((slot, cid, read_fighter_root(base)))
+        except Exception:
+            continue
+    return fighters
+
+
+def _configure_overlay_camera(overlay, frame, matrix, char_ids, hurtboxes=None, attacks=None):
+    camx, camy, camz, camw, cos_y, sin_y, trans_y, dy, dz, dt = frame
+    overlay.cam_x, overlay.cam_y, overlay.cam_z = camx, camy, camz
+    overlay.set_camera_view_affine(cos_y, sin_y, trans_y, dy, dz, dt)
+    has_giant = any(cid in GIANTS for cid in char_ids.values())
+    # Skip additional fighter reads in normal matches after the first control
+    # snapshot; keep a single camera mode for every geometry layer.
+    fighters = _camera_fighters(char_ids) if has_giant or not overlay._camera_trace_normal else []
+    overlay.set_mixed_camera(fighters, matrix)
+    # Preserve the original normal zoom calibration even if the first match is
+    # mixed; do not let the giant camera seed the later human-only reference.
+    if overlay.ref_cam_z is None and 0.0001 < abs(camz) < GIANT_CAMERA_Z_THRESHOLD and not has_giant:
+        overlay.ref_cam_z = GIANT_FALLBACK_REF_CAM_Z
+    _trace_mixed_camera(overlay, frame, matrix, fighters, has_giant, hurtboxes, attacks)
+
+
+def _trace_mixed_camera(overlay, frame, matrix, fighters, has_giant, hurtboxes=None, attacks=None):
+    # Bounded diagnostic: one normal control, up to 240 giant samples, no
+    # emulator writes, screenshots or heavy per-frame scanning.
+    if not fighters or abs(overlay.cam_z) < 0.5:
+        return
+    now = time.monotonic()
+    if has_giant:
+        if overlay._camera_trace_count >= 240 or now - overlay._camera_trace_last < 0.5:
+            return
+    elif overlay._camera_trace_normal:
+        return
+    try:
+        if overlay._camera_trace_path is None:
+            overlay._camera_trace_path = user_data_path("hitboxes", "camera_projection_" + time.strftime("%Y%m%d_%H%M%S") + ".jsonl")
+        os.makedirs(os.path.dirname(overlay._camera_trace_path), exist_ok=True)
+        rows = []
+        for slot, cid, root in fighters:
+            if not all(math.isfinite(v) for v in root):
+                continue
+            # Legacy evaluation must not change the production zoom anchor.
+            ref = overlay.ref_cam_z
+            try:
+                old = overlay._legacy_world_to_screen(*root)
+                new = overlay.world_to_screen(*root)
+            finally:
+                overlay.ref_cam_z = ref
+            rows.append({"slot":slot,"character":cid,"root":root,"legacy":old,"displayed":new})
+        geometry = []
+        def add_geometry(slot, kind, index, point, radius):
+            if not all(math.isfinite(v) for v in (*point, radius)):
+                return
+            ref = overlay.ref_cam_z
+            try:
+                old = overlay._legacy_world_to_screen(*point)
+                new = overlay.world_to_screen(*point)
+            finally:
+                overlay.ref_cam_z = ref
+            geometry.append({"slot":slot,"kind":kind,"index":index,"world":point,
+                "radius":radius,"legacy":old,"displayed":new})
+        for slot, boxes in (hurtboxes or {}).items():
+            for hb in boxes[:8]:
+                add_geometry(slot,"hurt",hb.index,(hb.x,hb.y,hb.z),hb.radius)
+        for slot, (_fd, _frame, shapes) in (attacks or {}).items():
+            for index,x,y,r,active in shapes:
+                if active:
+                    add_geometry(slot,"attack",index,(x,y,0.0),r)
+        safe_matrix = [v if math.isfinite(v) else None for v in matrix] if matrix is not None else None
+        try:
+            raw = rbytes(CAMERA.base, 0x100)
+            raw_hex = raw.hex() if raw is not None else None
+        except Exception:
+            raw_hex = None
+        with open(overlay._camera_trace_path, "a", encoding="utf-8") as out:
+            out.write(_json.dumps({"t":now,"camera":frame,"view_matrix":safe_matrix,"camera_region_hex":raw_hex,
+                "mixed":overlay.mixed_camera,"mode":"perspective" if overlay.mixed_projection else "legacy",
+                "viewport":[overlay.w,overlay.h],"reference_z":overlay.ref_cam_z,"fighters":rows,
+                "geometry":geometry}, allow_nan=False)+"\n")
+        if has_giant:
+            overlay._camera_trace_count += 1
+            overlay._camera_trace_last = now
+        else:
+            overlay._camera_trace_normal = True
+    except Exception:
+        # A read-only diagnostic must never prevent rendering.
+        if has_giant:
+            overlay._camera_trace_last = now
+        else:
+            overlay._camera_trace_normal = True
 
 
 def _derive_giant_x_anchor() -> Optional[float]:
@@ -7027,7 +7161,8 @@ class HitboxRenderer:
         if self._last_camera_mode_key != camera_mode_key:
             print(f"[CameraMode] {self._last_camera_mode_key} -> {camera_mode_key}")
             self._last_camera_mode_key = camera_mode_key
-            char_changed = True
+            # Zoom crossings are not roster changes; do not rescan all move data.
+            self._hitbox_ghost_frames.clear()
 
         if char_changed:
             self._clear_runtime_hitbox_state()
@@ -7119,7 +7254,7 @@ class HitboxRenderer:
                         continue
                     fd = lookup_frame_data(self.fd_by_slot, name, state_id)
                     profile = self._range_profiles["attacks"].get(f"{self.last_char_ids[name]}:{state_id}")
-                    shapes = preview.sample(state_id, frame, bool(fd and fd.active_windows), boxes, name, profile)
+                    shapes = preview.sample(state_id, frame, bool(fd and fd.active_windows), boxes, name, profile, live_only=_read_hitbox_view_mode() != "ghost", enhanced=_read_hitbox_view_mode()=="enhanced")
                     self.sampled_attacks[name] = (fd, frame, shapes)
                     counts[name] = sum(active for _, _, _, _, active in shapes)
                 except Exception as slot_exc:
@@ -7149,17 +7284,12 @@ class HitboxRenderer:
         if not (hitboxes_on or hurtboxes_on or ruler_on):
             return
 
-        (camx, camy, camz, camw, cam_cos, cam_sin, cam_translate_y,
-         cam_depth_y, cam_depth_z, cam_depth_translate) = read_camera_frame(CAMERA)
+        camera_frame, camera_matrix = read_camera_snapshot(CAMERA)
 
         ov = self.overlay
         ov.screen = screen
-        ov.cam_x = camx
-        ov.cam_y = camy
-        ov.cam_z = camz
-        ov.set_camera_view_affine(cam_cos, cam_sin, cam_translate_y, cam_depth_y, cam_depth_z, cam_depth_translate)
-        ov.set_giant_x_anchor(_derive_giant_x_anchor() if abs(float(camz or 0.0)) >= GIANT_CAMERA_Z_THRESHOLD else None)
         ov.on_resize(screen.get_width(), screen.get_height())
+        _configure_overlay_camera(ov, camera_frame, camera_matrix, self.last_char_ids, self.cached_hurtboxes, self.sampled_attacks)
 
         slot_filter = _read_slot_filter()
         hurt_filter = _read_hurtbox_filter()
@@ -7364,9 +7494,9 @@ class HitboxRenderer:
                 except Exception:
                     continue
 
-        if hitboxes_on and hitbox_view_mode == "ghost":
+        if hitboxes_on and hitbox_view_mode in ("ghost", "enhanced"):
             for age, ghost_frame in enumerate(reversed(self._hitbox_ghost_frames), start=1):
-                alpha = max(24, 142 - age * 32)
+                alpha = max(12, 72 - age * 15) if hitbox_view_mode=="enhanced" else max(24, 142 - age * 32)
                 for gx, gy, gz, gr, gcolor in ghost_frame:
                     ov.draw_hitbox_ghost(gx, gy, gz, gr, gcolor, alpha)
 
@@ -7592,7 +7722,7 @@ class HitboxRenderer:
                         label = f"{name}[{i}] f={action_frame}/{fd.active_text()}"
                     if is_active:
                         current_ghost_frame.append((float(x), float(y), 0.0, float(r), tuple(draw_color[:3])))
-                    projected = ov._project_hitbox(x, y, 0, r)
+                    projected = ov._project_hitbox(x, y, 0, r, active_fighter=is_active)
                     if projected is not None:
                         psx, psy, pr = projected
                         if group_bounds is None:
@@ -8717,14 +8847,9 @@ def main():
             if char_changed:
                 fd_by_slot = build_frame_data_cache()
 
-            camx, camy, camz, camw = read_camera_pos(CAMERA)
-            cam_cos, cam_sin, cam_translate_y, cam_depth_y, cam_depth_z, cam_depth_translate = read_camera_view_affine(CAMERA)
+            camera_frame, camera_matrix = read_camera_snapshot(CAMERA)
             if USE_LIVE_CAMERA:
-                overlay.cam_x = camx
-                overlay.cam_y = camy
-                overlay.cam_z = camz
-                overlay.set_camera_view_affine(cam_cos, cam_sin, cam_translate_y, cam_depth_y, cam_depth_z, cam_depth_translate)
-                overlay.set_giant_x_anchor(_derive_giant_x_anchor() if abs(float(camz or 0.0)) >= GIANT_CAMERA_Z_THRESHOLD else None)
+                _configure_overlay_camera(overlay, camera_frame, camera_matrix, _last_char_ids)
 
             slot_filter = _read_slot_filter()
 
@@ -8776,7 +8901,7 @@ def main():
                         continue
                     fd = lookup_frame_data(fd_by_slot, name, state_id)
                     profile = attack_profiles.get(f"{char_id}:{state_id}")
-                    shapes = preview.sample(state_id, frame, bool(fd and fd.active_windows), boxes, name, profile)
+                    shapes = preview.sample(state_id, frame, bool(fd and fd.active_windows), boxes, name, profile, live_only=_read_hitbox_view_mode() != "ghost", enhanced=_read_hitbox_view_mode()=="enhanced")
                     for i, x, y, r, is_active in shapes:
                         color = palette[i % len(palette)]
                         overlay.draw_hitbox(x, y, 0, r, color if is_active else _dim_hitbox_color(color),

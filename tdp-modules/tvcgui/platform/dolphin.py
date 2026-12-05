@@ -1147,6 +1147,14 @@ def wbytes(addr, data, *, bypass_quarantine: bool = False):
         return False
 
 
+# Scope capture to explicit frame-data writer calls, not other GUI/game writers.
+from tvcgui.features.frame_data.edit_history import capture_write as _fd_capture_write
+_transport_wbytes = wbytes
+
+def wbytes(addr, data, *, bypass_quarantine: bool = False):
+    return _fd_capture_write(rbytes, lambda a, b: _transport_wbytes(a, b, bypass_quarantine=bypass_quarantine), addr, data)
+
+
 def wd8(addr, value, *, bypass_quarantine: bool = False):
     try:
         val = int(value) & 0xFF

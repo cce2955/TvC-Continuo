@@ -577,10 +577,20 @@ def _combo_register_damage(victim_slot: str, damage: int) -> None:
     if not attacker_slot:
         return
     ledger = _combo_ledgers.setdefault(attacker_team, {})
+    attacker_snapshot = _display_slots.get(f"{attacker_team}-C1") or {}
+    native_count = attacker_snapshot.get("realtime_fighter_combo_count")
+    previous_native = ledger.get("native_count")
+    epoch = attacker_snapshot.get("realtime_combo_epoch")
+    victim_snapshot = _display_slots.get(victim_slot) or {}
+    recovery_epoch = victim_snapshot.get("realtime_recovery_epoch")
+    native_restart = ((native_count is not None and previous_native is not None and int(native_count) < int(previous_native))
+                      or (epoch is not None and ledger.get("combo_epoch") is not None and epoch != ledger["combo_epoch"])
+                      or (recovery_epoch is not None and ledger.get("recovery_epoch") is not None and recovery_epoch != ledger["recovery_epoch"]))
     same_chain = (
-        ledger.get("attacker_slot") == attacker_slot
+        not ledger.get("final_confirmed") and not native_restart
+        and ledger.get("attacker_slot") == attacker_slot
         and ledger.get("victim_slot") == victim_slot
-        and (_frame - int(ledger.get("last_hit_frame") or -9999)) <= 75
+        and (epoch is not None or (_frame - int(ledger.get("last_hit_frame") or -9999)) <= 75)
     )
     if not same_chain:
         ledger.clear()
@@ -602,6 +612,9 @@ def _combo_register_damage(victim_slot: str, damage: int) -> None:
             "milestone_scale": 0.0,
             "milestone_hit": 0,
         })
+    ledger["native_count"] = native_count
+    ledger["combo_epoch"] = epoch
+    ledger["recovery_epoch"] = recovery_epoch
     ledger["hits"] = int(ledger.get("hits") or 0) + 1
     ledger["damage"] = int(ledger.get("damage") or 0) + int(damage)
     ledger["last_hit_frame"] = _frame
@@ -642,7 +655,26 @@ def _tick_combo_ledgers(dt: float) -> None:
         ledger["milestone_sheen"] = max(0.0, float(ledger.get("milestone_sheen") or 0.0) - dt * 2.65)
         ledger["milestone_scale"] = max(0.0, float(ledger.get("milestone_scale") or 0.0) - dt * 3.8)
         age = _frame - int(ledger.get("last_hit_frame") or _frame)
-        if age > 75 and not bool(ledger.get("final_confirmed", False)):
+        owner = _display_slots.get(f"{team}-C1") or {}
+        victim = _display_slots.get(str(ledger.get("victim_slot") or "")) or {}
+        count = owner.get("realtime_fighter_combo_count")
+        previous_count = ledger.get("native_count")
+        # Only use native combo reset if the chain actually had a positive count;
+        # the first hit can precede the counter update by one game frame.
+        native_end = (previous_count is not None and int(previous_count) > 0
+                      and count is not None and int(count) == 0)
+        if count is not None and int(count) > 0:
+            ledger["native_count"] = int(count)
+        in_stun = any(int(victim.get(k, 0) or 0) > 0 for k in
+                      ("realtime_hitstun_remaining", "realtime_untech_remaining", "realtime_impact_freeze_remaining"))
+        native_recovered = (age > 1 and "realtime_hitstun_remaining" in victim
+                            and not in_stun and previous_count is not None and int(previous_count) > 0
+                            and count is not None and int(count) == 0)
+        epoch_end = (owner.get("realtime_combo_epoch") is not None and ledger.get("combo_epoch") is not None
+                     and owner["realtime_combo_epoch"] != ledger["combo_epoch"])
+        recovery_end = (victim.get("realtime_recovery_epoch") is not None and ledger.get("recovery_epoch") is not None
+                        and victim["realtime_recovery_epoch"] != ledger["recovery_epoch"])
+        if (native_end or native_recovered or epoch_end or recovery_end or (age > 75 and not in_stun)) and not bool(ledger.get("final_confirmed", False)):
             # The combo is settled. Hold the card at full opacity long enough
             # for one deliberate confirmation sheen before beginning its fade.
             ledger["final_confirmed"] = True
@@ -1494,6 +1526,7 @@ def _merge_realtime_inputs(slots: dict, realtime_payload: dict) -> None:
             snap["realtime_hitstun_remaining"] = max(0, int(latest.get("hitstun_remaining", 0) or 0))
             snap["realtime_untech_remaining"] = max(0, int(latest.get("untech_remaining", 0) or 0))
             snap["realtime_impact_freeze_remaining"] = max(0, int(latest.get("impact_freeze_remaining", 0) or 0))
+            snap["realtime_fighter_combo_count"] = max(0, int(latest.get("fighter_combo_count", 0) or 0))
             snap["realtime_combat_sample_ns"] = int(latest.get("sample_ns", latest_ns) or latest_ns)
             try:
                 realtime_action_id = int(latest.get("action_id", snap.get("mv_id_display", 0)) or 0) & 0x7FFF
@@ -1541,10 +1574,11 @@ def _merge_realtime_inputs(slots: dict, realtime_payload: dict) -> None:
                 snap["realtime_current_hp"] = live_hp
                 snap["cur"] = live_hp
                 if "aux_hp" in latest:
-                    live_aux = max(live_hp, int(latest.get("aux_hp", 0) or 0))
+                    live_aux = max(live_hp, min(int(snap.get("max", 0) or 0) or 0x7fffffff, int(latest.get("aux_hp", 0) or 0)))
                     snap["red_health_current"] = live_hp
                     snap["red_health_aux"] = live_aux
                     snap["red_health_recoverable"] = live_aux - live_hp
+                    snap["red_health_pct_max"] = 100.0 * (live_aux - live_hp) / max(1, int(snap.get("max", 1) or 1))
                     snap["_realtime_aux_hp"] = live_aux
             except Exception:
                 pass
@@ -1559,6 +1593,13 @@ def _merge_realtime_inputs(slots: dict, realtime_payload: dict) -> None:
             snap["realtime_action_frame"] = live_action_frame
             snap["realtime_char_id"] = live_char_id
             snap["realtime_action_label"] = live_label
+            snap["realtime_fighter_combo_count"] = max(0,int(latest.get("fighter_combo_count",0) or 0))
+            snap["realtime_combo_epoch"] = latest.get("combo_epoch")
+            snap["realtime_recovery_epoch"] = latest.get("recovery_epoch")
+            snap["realtime_hitstun_remaining"] = max(0,int(latest.get("hitstun_remaining",0) or 0))
+            snap["realtime_untech_remaining"] = max(0,int(latest.get("untech_remaining",0) or 0))
+            snap["realtime_impact_freeze_remaining"] = max(0,int(latest.get("impact_freeze_remaining",0) or 0))
+            snap["realtime_live_phase"] = latest.get("live_phase")
 
             # FD timing now travels with the native action sample.  This lets
             # the rail arm on action frame 0/1 instead of waiting for the
@@ -1681,7 +1722,8 @@ def _merge_realtime_inputs(slots: dict, realtime_payload: dict) -> None:
                 hs_ns = int(latest_hs.get("sample_ns", 0) or 0)
             except Exception:
                 hs_ns = 0
-            hs_fresh = bool(latest_hs) and (hs_ns <= 0 or now_ns - hs_ns <= max_age_ns)
+            # Contact age is not a countdown. Native victim counters determine lifetime.
+            hs_fresh = bool(latest_hs)
 
             enriched_hs = dict(latest_hs) if hs_fresh else {}
             if enriched_hs:
@@ -1700,7 +1742,8 @@ def _merge_realtime_inputs(slots: dict, realtime_payload: dict) -> None:
                         victim_ns = int(victim_latest.get("sample_ns", 0) or 0)
                     except Exception:
                         victim_ns = 0
-                    victim_fresh = victim_ns <= 0 or now_ns - victim_ns <= max_age_ns
+                    victim_fresh = (not enriched_hs.get("victim_base") or
+                                    int(victim_latest.get("base", 0) or 0) == int(enriched_hs["victim_base"]))
                     if victim_fresh:
                         enriched_hs["native_hitstun_current"] = max(0, int(victim_latest.get("hitstun_remaining", 0) or 0))
                         enriched_hs["native_untech_current"] = max(0, int(victim_latest.get("untech_remaining", 0) or 0))
@@ -1723,6 +1766,8 @@ def _merge_realtime_inputs(slots: dict, realtime_payload: dict) -> None:
                             enriched_hs["target"] = promoted
                             enriched_hs["raw_estimate"] = promoted + loss
                             enriched_hs["source_promoted"] = True
+                    else:
+                        enriched_hs = None
 
             for suffix in ("C1", "C2"):
                 team_snap = slots.get(f"{team}-{suffix}")
@@ -2027,10 +2072,13 @@ def _draw_punish_countdown(screen: pygame.Surface, scale: float) -> None:
     screen.blit(badge, (x, y))
 
 
-def _draw_hp_bar(screen, x, y, bar_w, bar_h, hp_cur, hp_max, is_dead):
+def _draw_hp_bar(screen, x, y, bar_w, bar_h, hp_cur, hp_max, is_dead, auxiliary=None):
     pygame.draw.rect(screen, COL_HP_BG, (x, y, bar_w, bar_h), border_radius=2)
     if hp_max and hp_max > 0:
         frac = max(0.0, min(1.0, hp_cur / hp_max))
+        if auxiliary is not None and not is_dead:
+            red_fraction=max(frac,min(1.,float(auxiliary)/hp_max))
+            if red_fraction>frac:pygame.draw.rect(screen,(190,65,86),(x,y,int(bar_w*red_fraction),bar_h),border_radius=2)
         fill_w = max(1, int(bar_w * frac))
         bar_col = COL_HP_DEAD if is_dead else (COL_HP_LOW if frac <= 0.30 else COL_HP_HIGH)
         pygame.draw.rect(screen, bar_col, (x, y, fill_w, bar_h), border_radius=2)
@@ -2475,7 +2523,7 @@ def _draw_slot_row(screen, font, font_sm, slot_label, snap,
     lbl = font_sm.render("HP", True, COL_TEXT_DIM)
     screen.blit(lbl, (cx, sm_top))
     hp_bar_x = cx
-    _draw_hp_bar(screen, hp_bar_x, mid_y - bar_h // 2, bar_w, bar_h, hp_cur, hp_max, is_dead)
+    _draw_hp_bar(screen, hp_bar_x, mid_y - bar_h // 2, bar_w, bar_h, hp_cur, hp_max, is_dead, _compact_red_health_values(snap)[1])
     # Show the per-session win total with the match HUD, directly above the
     # team's HP bar. This is a display observation only; native match flow is
     # unchanged.
@@ -3598,6 +3646,8 @@ def _draw_compact_health(
     except (TypeError, ValueError):
         target_fraction = 0.0
     fraction = target_fraction if display_fraction is None else max(0.0, min(1.0, float(display_fraction)))
+    if recoverable_fraction is not None and float(recoverable_fraction) > target_fraction:
+        fraction = min(fraction, target_fraction)
     trail = fraction if trail_fraction is None else max(fraction, min(1.0, float(trail_fraction)))
     if inner.width > 0 and inner.height > 0 and trail > fraction + 0.001:
         trail_fill = max(1, int(inner.width * trail))
@@ -6104,8 +6154,8 @@ def _realtime_punish_blockstun_contact_clock(slot_anim: dict, snap: dict) -> dic
     try:
         current = max(0, min(target, int(event.get("native_blockstun_current", event.get("native_blockstun", target)) or 0)))
     except Exception:
-        current = max(0, int(slot_anim.get("punish_bs_contact_remaining", target) or target))
-    previous_remaining = max(0, min(target, int(slot_anim.get("punish_bs_contact_remaining", target) or target)))
+        current = max(0, int(slot_anim.get("punish_bs_contact_remaining", target)))
+    previous_remaining = max(0, min(target, int(slot_anim.get("punish_bs_contact_remaining", target))))
     remaining = min(previous_remaining, current)
     if previous_remaining > 0 and remaining <= 0:
         slot_anim["punish_bs_expire_flash"] = 1.0
@@ -6297,6 +6347,8 @@ def _draw_compact_frame_data_bar(
     itself depletes from full to empty.
     """
     state = _compact_frame_data_state(snap or {})
+    live = (snap or {}).get("realtime_live_phase")
+    live_fallback = isinstance(live,dict) and (bool(live.get("family")) or (bool(live.get("windows")) and (not state.get("available") or (state.get("done") and any(b > state.get("final_boundary", 0) for a,b in live.get("windows", []))))))
     row_h = max(font_sm.get_height() + max(5, int(6 * scale)), int(17 * scale))
     row_gap = max(2, int(3 * scale))
     timeline_y = y
@@ -6309,6 +6361,27 @@ def _draw_compact_frame_data_bar(
     # Update the action-instance tracker even for actions without authored
     # timing so an idle state cleanly resets the previous race.
     race = race_override if isinstance(race_override, dict) else _update_compact_move_timing_race(state, snap or {}, race_clock, race_anim)
+
+    if live_fallback:
+        label=f"{live.get('family') or 'Live'} · {live.get('section') or live.get('label')} · {'ACTIVE' if live.get('active') else 'NO ACTIVE BOX'} · {len(live.get('windows') or [])} window(s) observed"
+        if not live.get('complete'):label += ' · partial'
+        label_surf=font_sm.render(_compact_fit_text(font_sm,label,max(1,right-phase_content_x)),True,(255,140,148) if live.get('active') else (180,194,214))
+        screen.blit(label_surf,(phase_content_x,phase_y+max(0,(row_h-label_surf.get_height())//2)))
+        timing_label_w=_draw_history_header_chip(screen,font_sm,"LIVE TIMING",x,timeline_y,scale)
+        tx=x+timing_label_w+max(5,int(6*scale));tw=max(32,right-tx);th=max(9,int(10*scale));ty=timeline_y+max(0,(row_h-th)//2)
+        pygame.draw.rect(screen,(20,25,34),(tx,ty,tw,th),border_radius=3)
+        duration=max(1,int(live.get('frame',0))+1)
+        windows = live.get('windows', [])
+        start = windows[0][0] if windows else duration
+        if start > 0:pygame.draw.rect(screen,(126,96,42),(tx,ty+1,max(1,int(tw*start/duration)),max(1,th-2)))
+        if windows and live.get('section') == 'END':
+            tail=tx+int(tw*windows[-1][1]/duration)
+            if tail<tx+tw:pygame.draw.rect(screen,(49,88,146),(tail,ty+1,tx+tw-tail,max(1,th-2)))
+        for a,b in windows:
+            left=tx+int(tw*a/duration);end=tx+int(tw*min(b,duration)/duration)
+            pygame.draw.rect(screen,(168,53,64),(left,ty+1,max(1,end-left),max(1,th-2)))
+        pygame.draw.line(screen,(220,230,247),(tx+tw-1,ty),(tx+tw-1,ty+th),1)
+        return
 
     phase_colors = {
         "startup": (242, 194, 92),
@@ -7822,6 +7895,7 @@ def _realtime_hs_contact_clock(slot_anim: dict, snap: dict) -> dict | None:
         slot_anim["hs_contact_move"] = str(event.get("move_label") or "")
         slot_anim["hs_contact_remaining"] = target
         slot_anim["hs_contact_age_frames"] = 0
+        slot_anim["hs_contact_last_native"] = None
         slot_anim["hs_contact_last_action_id"] = action_id
         slot_anim["hs_contact_last_action_frame"] = action_frame
         slot_anim["hs_contact_last_sample_ns"] = sample_ns
@@ -7834,6 +7908,7 @@ def _realtime_hs_contact_clock(slot_anim: dict, snap: dict) -> dict | None:
         slot_anim["hs_contact_source"] = source
         slot_anim["hs_contact_remaining"] = target
         slot_anim["hs_contact_age_frames"] = 0
+        slot_anim["hs_contact_last_native"] = None
         slot_anim["hs_contact_last_action_id"] = action_id
         slot_anim["hs_contact_last_action_frame"] = action_frame
         slot_anim["hs_contact_last_sample_ns"] = sample_ns
@@ -7850,17 +7925,18 @@ def _realtime_hs_contact_clock(slot_anim: dict, snap: dict) -> dict | None:
     try:
         current = max(0, min(target, int(current_raw or 0)))
     except Exception:
-        current = max(0, int(slot_anim.get("hs_contact_remaining", target) or target))
+        current = max(0, int(slot_anim.get("hs_contact_remaining", target)))
 
     # A same-generation clock may only drain. New hits use a new generation,
     # while the victim state above is always the newest monotonic native sample.
-    previous_remaining = max(0, min(target, int(slot_anim.get("hs_contact_remaining", target) or target)))
+    previous_remaining = max(0, min(target, int(slot_anim.get("hs_contact_remaining", target))))
     remaining = min(previous_remaining, current)
     # Some native lanes remain pinned after contact instead of decrementing.
     # Retire such a clock after twice its displayed span of actual fighter
     # frames. Action-frame progress, rather than wall time or HUD draws, keeps
     # Dolphin pause and hitstop from consuming the fallback window.
     last_sample_ns = int(slot_anim.get("hs_contact_last_sample_ns", 0) or 0)
+    advance = 0
     if sample_ns > 0 and sample_ns != last_sample_ns:
         last_action_id = int(slot_anim.get("hs_contact_last_action_id", action_id) or 0)
         last_action_frame = max(0, int(slot_anim.get("hs_contact_last_action_frame", action_frame) or 0))
@@ -7875,6 +7951,10 @@ def _realtime_hs_contact_clock(slot_anim: dict, snap: dict) -> dict | None:
         slot_anim["hs_contact_last_action_id"] = action_id
         slot_anim["hs_contact_last_action_frame"] = action_frame
         slot_anim["hs_contact_last_sample_ns"] = sample_ns
+    last_native = slot_anim.get("hs_contact_last_native")
+    if advance > 0 and last_native is not None and current == last_native:
+        remaining = min(remaining, max(0, previous_remaining - advance))
+    slot_anim["hs_contact_last_native"] = current
     if int(slot_anim.get("hs_contact_age_frames", 0) or 0) >= target * 2:
         remaining = 0
     if previous_remaining > 0 and remaining <= 0:
@@ -7920,12 +8000,12 @@ def _realtime_blockstun_contact_clock(slot_anim: dict, snap: dict) -> dict | Non
     try:
         current = max(0, min(target, int(event.get("native_blockstun_current", event.get("native_blockstun", target)) or 0)))
     except Exception:
-        current = max(0, int(slot_anim.get("bs_contact_remaining", target) or target))
+        current = max(0, int(slot_anim.get("bs_contact_remaining", target)))
 
     # Same-generation blockstun can only drain. A new blocked move gets a new
     # generation from the manager and therefore hard-resets even if its total is
     # shorter than the old move's remaining blockstun.
-    previous_remaining = max(0, min(target, int(slot_anim.get("bs_contact_remaining", target) or target)))
+    previous_remaining = max(0, min(target, int(slot_anim.get("bs_contact_remaining", target))))
     remaining = min(previous_remaining, current)
     if previous_remaining > 0 and remaining <= 0:
         slot_anim["bs_expire_flash"] = 1.0

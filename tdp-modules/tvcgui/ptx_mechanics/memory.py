@@ -57,7 +57,7 @@ def sample(read, require_training=True, include_standard=False):
             f=field(0x45fc)
             a['ptx']={'bank_a_flag':f&15,'bank_b_flag':(f>>4)&15,'ammo_a':field(0x4618),'ammo_b':field(0x461c),'state_a':field(0x4600),'state_b':field(0x4604),'flags_raw':f}
         actors.append(a)
-    if not actors or not any(a['character_id'] in ((4,11,19,20,22) if include_standard else (11,22)) for a in actors):raise Reject('no supported fighter present' if include_standard else 'no validated giant present')
+    if not actors or not any(a['character_id'] in ((4,11,19,20,21,22) if include_standard else (11,22)) for a in actors):raise Reject('no supported fighter present' if include_standard else 'no validated giant present')
     if get(ROOT,28)!=roots or word(DIRECTOR)!=d or word(MODE)!=mode or get(d+12,4)!=db[12:16] or (require_training and get(d+0x38,4)!=db[0x38:0x3c]) or get(0x80000000,6)!=b'STKE08':raise Reject('battle changed during sample')
     return {'host_monotonic_ns':time.monotonic_ns(),'timestamp_utc':dt.datetime.now(dt.timezone.utc).isoformat(),'director':f'0x{d:08X}','mode':mode,'actors':actors}
 

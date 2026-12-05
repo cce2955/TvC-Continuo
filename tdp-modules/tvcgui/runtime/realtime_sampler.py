@@ -110,7 +110,9 @@ class RealtimeCombatSampler:
         action_id = int(packet.get("action_id", 0) or 0) & 0x7FFF
         action_frame = max(0, int(packet.get("action_frame", 0) or 0))
         current_hp = int(packet.get("current_hp", 0) or 0)
+        aux_hp = max(current_hp, int(packet.get("aux_hp", current_hp) or 0))
         current_meter = max(0, int(packet.get("current_meter", 0) or 0))
+        hitbox_mask = packet.get("hitbox_mask")
         blockstun_remaining = max(0, int(packet.get("blockstun_remaining", 0) or 0))
         hitstun_remaining = max(0, int(packet.get("hitstun_remaining", 0) or 0))
         untech_remaining = max(0, int(packet.get("untech_remaining", 0) or 0))
@@ -129,6 +131,19 @@ class RealtimeCombatSampler:
 
         with self._lock:
             previous = self._raw_state_by_slot.get(slot)
+            previous_sample = self._latest_by_slot.get(slot, {})
+            same_actor = (previous_sample.get("base") == int(packet.get("base", 0) or 0)
+                          and previous_sample.get("char_id") == int(packet.get("char_id", 0) or 0))
+            combo_epoch = int(previous_sample.get("combo_epoch", 0))
+            old_count = int(previous_sample.get("fighter_combo_count", 0) or 0)
+            if not same_actor or fighter_combo_count < old_count:
+                combo_epoch += 1
+            hitbox_changed = hitbox_mask != previous_sample.get("hitbox_mask")
+            recovery_epoch = int(previous_sample.get("recovery_epoch", 0))
+            previous_stunned = any(int(previous_sample.get(k, 0) or 0)>0 for k in
+                 ("hitstun_remaining", "untech_remaining", "impact_freeze_remaining"))
+            if not same_actor or (previous_stunned and not (hitstun_remaining or untech_remaining or impact_freeze_remaining)):
+                recovery_epoch += 1
             if previous is None:
                 previous_held = held
                 previous_pressed = 0
@@ -185,7 +200,8 @@ class RealtimeCombatSampler:
             action_frame_changed = (
                 previous is None or action_frame != int(previous_action_frame)
             )
-            hp_changed = previous is None or current_hp != int(previous_hp)
+            hp_changed = (previous is None or current_hp != int(previous_hp)
+                          or aux_hp != self._latest_by_slot.get(slot, {}).get("aux_hp"))
             meter_changed = previous is None or current_meter != int(previous_meter)
             blockstun_changed = (
                 previous is None or blockstun_remaining != int(previous_blockstun)
@@ -228,6 +244,8 @@ class RealtimeCombatSampler:
                 or fresh_released
                 or action_changed
                 or hp_changed
+                or not same_actor
+                or hitbox_changed
                 or meter_changed
                 or blockstun_changed
                 or hitstun_changed
@@ -259,6 +277,10 @@ class RealtimeCombatSampler:
                 "action_id": action_id,
                 "action_frame": action_frame,
                 "current_hp": current_hp,
+                "aux_hp": aux_hp,
+                "hitbox_mask": hitbox_mask,
+                "combo_epoch": combo_epoch,
+                "recovery_epoch": recovery_epoch,
                 "current_meter": current_meter,
                 "blockstun_remaining": blockstun_remaining,
                 "hitstun_remaining": hitstun_remaining,

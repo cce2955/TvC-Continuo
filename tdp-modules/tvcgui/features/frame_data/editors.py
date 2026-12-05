@@ -4,6 +4,8 @@
 
 from __future__ import annotations
 
+from .edit_history import tracked_call
+
 import tkinter as tk
 from tkinter import ttk, simpledialog, messagebox
 
@@ -79,7 +81,7 @@ class FDCellEditorsMixin:
             e = int(ev.get())
             if e < s:
                 e = s
-            if write_active2_frames_inline(mv, s, e, U.WRITER_AVAILABLE):
+            if tracked_call(self, mv, write_active2_frames_inline, mv, s, e, U.WRITER_AVAILABLE):
                 self.tree.set(item, "active2", f"{s}-{e}")
                 mv["active2_start"] = s
                 mv["active2_end"] = e
@@ -143,7 +145,7 @@ class FDCellEditorsMixin:
         if new_val is None:
             return
 
-        if write_combo_kb_mod_inline(mv, int(new_val), U.WRITER_AVAILABLE):
+        if tracked_call(self, mv, write_combo_kb_mod_inline, mv, int(new_val), U.WRITER_AVAILABLE):
             mv["combo_kb_mod"] = int(new_val)
             self.tree.set(item, "combo_kb_mod", f"{new_val} (0x{new_val:02X})")
             self._notify_fd_cell_changed(item, mv, "combo_kb_mod")
@@ -206,7 +208,7 @@ class FDCellEditorsMixin:
         if new_val is None:
             return
 
-        if write_u32_field_inline(mv, "hit_result_addr", "hit_result_flags", int(new_val)):
+        if tracked_call(self, mv, write_u32_field_inline, mv, "hit_result_addr", "hit_result_flags", int(new_val)):
             self.tree.set(item, "hit_result_flags", U.fmt_hit_result_flags_ui(mv))
             self._notify_fd_cell_changed(item, mv, "hit_result_flags")
         else:
@@ -226,7 +228,7 @@ class FDCellEditorsMixin:
             maxvalue=999999,
             address=mv.get("damage_addr"),
         )
-        if new_val is not None and U.WRITER_AVAILABLE and U.write_damage(mv, new_val):
+        if new_val is not None and U.WRITER_AVAILABLE and tracked_call(self, mv, U.write_damage, mv, new_val):
             self.tree.set(item, "damage", str(new_val))
             mv["damage"] = new_val
             self._notify_fd_cell_changed(item, mv, "damage")
@@ -269,7 +271,7 @@ class FDCellEditorsMixin:
             return
 
         from . import utils as U
-        if write_proj_dmg_inline(mv, int(new_val), U.WRITER_AVAILABLE):
+        if tracked_call(self, mv, write_proj_dmg_inline, mv, int(new_val), U.WRITER_AVAILABLE):
             self.tree.set(item, "proj_dmg", str(int(new_val)))
             # keep tpl formatted (optional but nice)
             self.tree.set(item, "proj_tpl", f"0x{int(mv.get('proj_tpl')):08X}")
@@ -289,7 +291,7 @@ class FDCellEditorsMixin:
             maxvalue=255,
             address=mv.get("meter_addr"),
         )
-        if new_val is not None and U.WRITER_AVAILABLE and U.write_meter(mv, new_val):
+        if new_val is not None and U.WRITER_AVAILABLE and tracked_call(self, mv, U.write_meter, mv, new_val):
             self.tree.set(item, "meter", str(new_val))
             mv["meter"] = new_val
             self._notify_fd_cell_changed(item, mv, "meter")
@@ -316,7 +318,7 @@ class FDCellEditorsMixin:
             maxvalue=255,
             address=(int(mv.get("stun_addr")) + 38) if mv.get("stun_addr") else None,
         )
-        if new_val is not None and U.WRITER_AVAILABLE and U.write_hitstop(mv, new_val):
+        if new_val is not None and U.WRITER_AVAILABLE and tracked_call(self, mv, U.write_hitstop, mv, new_val):
             self.tree.set(item, "hitstop", str(new_val))
             mv["hitstop"] = new_val
             self._notify_fd_cell_changed(item, mv, "hitstop")
@@ -340,7 +342,7 @@ class FDCellEditorsMixin:
         end = mv.get("active_end", new_val)
         if end is None or end < new_val:
             end = new_val
-        if U.WRITER_AVAILABLE and U.write_active_frames(mv, new_val, end):
+        if U.WRITER_AVAILABLE and tracked_call(self, mv, U.write_active_frames, mv, new_val, end):
             self.tree.set(item, "startup", str(new_val))
             self.tree.set(item, "active", f"{new_val}-{end}")
             mv["active_start"] = new_val
@@ -381,7 +383,7 @@ class FDCellEditorsMixin:
             e = int(ev.get())
             if e < s:
                 e = s
-            if U.WRITER_AVAILABLE and U.write_active_frames(mv, s, e):
+            if U.WRITER_AVAILABLE and tracked_call(self, mv, U.write_active_frames, mv, s, e):
                 self.tree.set(item, "startup", str(s))
                 self.tree.set(item, "active", f"{s}-{e}")
                 mv["active_start"] = s
@@ -420,7 +422,7 @@ class FDCellEditorsMixin:
             maxvalue=255,
             address=(int(mv.get("stun_addr")) + 15) if mv.get("stun_addr") else None,
         )
-        if new_val is not None and U.WRITER_AVAILABLE and U.write_hitstun(mv, new_val):
+        if new_val is not None and U.WRITER_AVAILABLE and tracked_call(self, mv, U.write_hitstun, mv, new_val):
             self.tree.set(item, "hitstun", U.fmt_stun(new_val))
             mv["hitstun"] = new_val
             self._notify_fd_cell_changed(item, mv, "hitstun")
@@ -448,7 +450,7 @@ class FDCellEditorsMixin:
             maxvalue=255,
             address=(int(mv.get("stun_addr")) + 31) if mv.get("stun_addr") else None,
         )
-        if new_val is not None and U.WRITER_AVAILABLE and U.write_blockstun(mv, new_val):
+        if new_val is not None and U.WRITER_AVAILABLE and tracked_call(self, mv, U.write_blockstun, mv, new_val):
             self.tree.set(item, "blockstun", U.fmt_stun(new_val))
             mv["blockstun"] = new_val
             self._notify_fd_cell_changed(item, mv, "blockstun")
@@ -573,7 +575,7 @@ class FDCellEditorsMixin:
                 return
 
             kwargs = {writer_key: value}
-            if U.WRITER_AVAILABLE and U.write_knockback(mv, **kwargs):
+            if U.WRITER_AVAILABLE and tracked_call(self, mv, U.write_knockback, mv, **kwargs):
                 mv[mv_key] = value
                 self.tree.set(item, column, formatter(value))
                 self._notify_fd_cell_changed(item, mv, column)
@@ -652,7 +654,7 @@ class FDCellEditorsMixin:
             ),
             initialvalue=float(cur or 0.0),
         )
-        if new_val is not None and U.WRITER_AVAILABLE and U.write_ground_knockback(mv, float(new_val)):
+        if new_val is not None and U.WRITER_AVAILABLE and tracked_call(self, mv, U.write_ground_knockback, mv, float(new_val)):
             mv["ground_kb"] = float(new_val)
             self.tree.set(item, "ground_kb", U.fmt_ground_kb_ui(mv))
             self._notify_fd_cell_changed(item, mv, "ground_kb")
@@ -674,7 +676,7 @@ class FDCellEditorsMixin:
             ),
             initialvalue=float(cur or 0.0),
         )
-        if new_val is not None and U.WRITER_AVAILABLE and U.write_ground_knockback_y(mv, float(new_val)):
+        if new_val is not None and U.WRITER_AVAILABLE and tracked_call(self, mv, U.write_ground_knockback_y, mv, float(new_val)):
             mv["ground_kb_y"] = float(new_val)
             self.tree.set(item, "ground_kb_y", U.fmt_ground_kb_y_ui(mv))
             self._notify_fd_cell_changed(item, mv, "ground_kb_y")
@@ -744,7 +746,7 @@ class FDCellEditorsMixin:
         )
         if new_val is None:
             return
-        if write_u32_field_inline(mv, addr_key, value_key, int(new_val)):
+        if tracked_call(self, mv, write_u32_field_inline, mv, addr_key, value_key, int(new_val)):
             self.tree.set(item, col, str(int(new_val) & 0xFFFFFFFF))
             self._notify_fd_cell_changed(item, mv, col)
             try:
@@ -774,7 +776,7 @@ class FDCellEditorsMixin:
         )
         if new_val is None:
             return
-        if write_f32_field_inline(mv, addr_key, value_key, float(new_val)):
+        if tracked_call(self, mv, write_f32_field_inline, mv, addr_key, value_key, float(new_val)):
             self.tree.set(item, col, U._fmt_float_trim(float(new_val)))
             self._notify_fd_cell_changed(item, mv, col)
             try:
@@ -1190,7 +1192,7 @@ class FDCellEditorsMixin:
 
             if mv.get("knockback_addr") is not None:
                 wrote_any = True
-                ok = ok and U.write_knockback(
+                ok = ok and tracked_call(self, mv, U.write_knockback, 
                     mv,
                     kb_type=kt,
                     launch_profile=prof,
@@ -1209,47 +1211,47 @@ class FDCellEditorsMixin:
 
             if mv.get("ground_kb_addr") is not None:
                 wrote_any = True
-                ok = ok and U.write_ground_knockback(mv, ground)
+                ok = ok and tracked_call(self, mv, U.write_ground_knockback, mv, ground)
                 if ok:
                     mv["ground_kb"] = ground
             if mv.get("ground_kb_y_addr") is not None:
                 wrote_any = True
-                ok = ok and U.write_ground_knockback_y(mv, ground_y)
+                ok = ok and tracked_call(self, mv, U.write_ground_knockback_y, mv, ground_y)
                 if ok:
                     mv["ground_kb_y"] = ground_y
 
             if mv.get("stun_addr") is not None:
                 wrote_any = True
                 if hs is not None:
-                    ok = ok and U.write_hitstun(mv, hs)
+                    ok = ok and tracked_call(self, mv, U.write_hitstun, mv, hs)
                     if ok:
                         mv["hitstun"] = hs
                 if bs is not None:
-                    ok = ok and U.write_blockstun(mv, bs)
+                    ok = ok and tracked_call(self, mv, U.write_blockstun, mv, bs)
                     if ok:
                         mv["blockstun"] = bs
                 if stop is not None:
-                    ok = ok and U.write_hitstop(mv, stop)
+                    ok = ok and tracked_call(self, mv, U.write_hitstop, mv, stop)
                     if ok:
                         mv["hitstop"] = stop
 
             if mv.get("hit_spark_addr") is not None and spark is not None:
                 wrote_any = True
-                ok = ok and write_u32_field_inline(mv, "hit_spark_addr", "hit_spark", spark)
+                ok = ok and tracked_call(self, mv, write_u32_field_inline, mv, "hit_spark_addr", "hit_spark", spark)
 
             if mv.get("stretch_packet_addr") is not None:
                 wrote_any = True
                 if stretch_part is not None:
-                    ok = ok and write_u32_field_inline(mv, "stretch_part_addr", "stretch_part", stretch_part)
-                ok = ok and write_f32_field_inline(mv, "stretch_len_addr", "stretch_len", stretch_len)
-                ok = ok and write_f32_field_inline(mv, "stretch_width_addr", "stretch_width", stretch_width)
-                ok = ok and write_f32_field_inline(mv, "stretch_height_addr", "stretch_height", stretch_height)
+                    ok = ok and tracked_call(self, mv, write_u32_field_inline, mv, "stretch_part_addr", "stretch_part", stretch_part)
+                ok = ok and tracked_call(self, mv, write_f32_field_inline, mv, "stretch_len_addr", "stretch_len", stretch_len)
+                ok = ok and tracked_call(self, mv, write_f32_field_inline, mv, "stretch_width_addr", "stretch_width", stretch_width)
+                ok = ok and tracked_call(self, mv, write_f32_field_inline, mv, "stretch_height_addr", "stretch_height", stretch_height)
                 if stretch_time is not None:
-                    ok = ok and write_u32_field_inline(mv, "stretch_time_addr", "stretch_time", stretch_time)
+                    ok = ok and tracked_call(self, mv, write_u32_field_inline, mv, "stretch_time_addr", "stretch_time", stretch_time)
 
             if mv.get("post_link_addr") is not None and post_link is not None:
                 wrote_any = True
-                ok = ok and write_u32_field_inline(mv, "post_link_addr", "post_link", post_link)
+                ok = ok and tracked_call(self, mv, write_u32_field_inline, mv, "post_link_addr", "post_link", post_link)
 
             if not wrote_any:
                 messagebox.showerror("Error", "No editable KB, stun, FX, reach, or link packet was found for this row.")
@@ -1349,7 +1351,7 @@ class FDCellEditorsMixin:
             if val is None:
                 val = int(selected_val.get())
 
-            if write_hit_reaction_inline(mv, val, U.WRITER_AVAILABLE):
+            if tracked_call(self, mv, write_hit_reaction_inline, mv, val, U.WRITER_AVAILABLE):
                 self.tree.set(item, "hit_reaction", U.fmt_hit_reaction(val))
                 mv["hit_reaction"] = val
                 self._notify_fd_cell_changed(item, mv, "hit_reaction")
@@ -1388,7 +1390,7 @@ class FDCellEditorsMixin:
             mv["hb_off"] = U.FALLBACK_HB_OFFSET
 
         if U.WRITER_AVAILABLE:
-            U.write_hitbox_radius(mv, float(new_val))
+            tracked_call(self, mv, U.write_hitbox_radius, mv, float(new_val))
 
         mv["hb_r"] = float(new_val)
 
@@ -1456,7 +1458,7 @@ class FDCellEditorsMixin:
 
                 mv["hb_off"] = off2
                 if U.WRITER_AVAILABLE:
-                    U.write_hitbox_radius(mv, float(fval))
+                    tracked_call(self, mv, U.write_hitbox_radius, mv, float(fval))
                 new_cands.append((off2, float(fval)))
 
             mv["hb_candidates"] = new_cands
@@ -1520,7 +1522,7 @@ class FDCellEditorsMixin:
 
                 mv["hb_off"] = off2
                 if U.WRITER_AVAILABLE:
-                    U.write_hitbox_radius(mv, float(fval))
+                    tracked_call(self, mv, U.write_hitbox_radius, mv, float(fval))
                 new_cands.append((off2, float(fval)))
 
             mv["hb_candidates"] = new_cands
@@ -1740,7 +1742,7 @@ class FDCellEditorsMixin:
         is_on = (cur == SUPERBG_ON)
         new_on = not is_on
 
-        if write_superbg_inline(mv, new_on, U.WRITER_AVAILABLE):
+        if tracked_call(self, mv, write_superbg_inline, mv, new_on, U.WRITER_AVAILABLE):
             self.tree.set(item, "superbg", U.fmt_superbg(mv.get("superbg_val")))
             self._notify_fd_cell_changed(item, mv, "superbg")
         else:

@@ -582,6 +582,7 @@ def _command_dock_layout(width: int, tools_open: bool) -> tuple[dict[str, tuple[
         ("info_set_btn", 104),
         ("settings_btn", 74),
         ("character_tools", 126),
+        ("assist", 106),
         ("win", 120),
         ("quick_display", 108),
         ("native_editor", 108),
@@ -629,7 +630,6 @@ def _command_dock_layout(width: int, tools_open: bool) -> tuple[dict[str, tuple[
 
         lab_specs = [
             ("research_recorder", 148),
-            ("assist", 106),
             ("ko", 122),
             ("extra", 166),
             ("stage", 116),
@@ -846,6 +846,8 @@ def draw_top_command_dock(
         return rects
 
     hud = draw_section("hud")
+    as_btn_rect = hud["assist"]
+    draw_glass_button(screen, as_btn_rect, "Assist Setup", dockfont, hover=as_btn_rect.collidepoint(mx,my), accent=GUI_APP_ACCENT, align="center")
     hud_btn_rect = hud["hud_btn"]
     win_counter_btn_rect = hud["win"]
     interaction_card_btn_rect = off.copy()
@@ -906,6 +908,9 @@ def draw_top_command_dock(
     )
     native_editor_rect = hud["native_editor"]
     pressed = bool(pygame.mouse.get_pressed(3)[0])
+    if pressed and not _NATIVE_EDITOR_PRESSED and as_btn_rect.collidepoint(mx,my):
+        from tvcgui.features.assists.backend import open_assist_scanner_window
+        open_assist_scanner_window()
     if pressed and not _NATIVE_EDITOR_PRESSED and native_editor_rect.collidepoint(mx, my):
         from tvcgui.features.native_tournament.window import open_editor
         open_editor()
@@ -946,7 +951,7 @@ def draw_top_command_dock(
     visual = draw_section("visuals")
     tools_btn_rect = visual["tools_btn"]
     draw_glass_button(
-        screen, tools_btn_rect, "More", dockfont,
+        screen, tools_btn_rect, "Lab", dockfont,
         active=bool(tools_open), hover=tools_btn_rect.collidepoint(mx, my), accent=GUI_ACCENT_GOLD,
         fill=(74, 56, 30) if tools_open else (54, 43, 30), align="left",
     )
@@ -1085,7 +1090,6 @@ def draw_top_command_dock(
 
         lab = draw_section("lab")
         research_recorder_rect = lab["research_recorder"].copy()
-        as_btn_rect = lab["assist"]
         yami_stage_btn_rect = lab["stage"]
         select_probe_btn_rect = lab["extra"]
         _CHAR_SELECT_VISUALS_RECT = lab["visuals"].copy()
@@ -1094,7 +1098,6 @@ def draw_top_command_dock(
         overseer_btn_rect = lab["status"]
 
         draw_glass_button(screen, research_recorder_rect, "Research Recorder", dockfont, hover=research_recorder_rect.collidepoint(mx, my), accent=GUI_ACCENT_PURPLE, align="center")
-        draw_glass_button(screen, as_btn_rect, "Assist Setup", dockfont, hover=as_btn_rect.collidepoint(mx, my), accent=GUI_APP_ACCENT, align="center")
         draw_glass_button(screen, yami_stage_btn_rect, "Extra Stages", dockfont, hover=yami_stage_btn_rect.collidepoint(mx, my), accent=GUI_APP_ACCENT, align="center")
         draw_glass_button(
             screen, select_probe_btn_rect, "Extra Characters: ON" if char_test_active else "Extra Characters: OFF", dockfont,
@@ -1205,7 +1208,6 @@ def draw_top_command_dock(
     if tools_progress < 0.88:
         _CHAR_SELECT_VISUALS_RECT = off.copy()
         research_recorder_rect = off.copy()
-        as_btn_rect = off.copy()
         megacrash_btn_rect = off.copy()
         memdump_btn_rect = off.copy()
         overseer_btn_rect = off.copy()

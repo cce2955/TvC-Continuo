@@ -180,6 +180,7 @@ def read_overlay_input_packet(
         char_id = blob_u32(OFF_CHAR_ID)
         current_hp = blob_u32(0x28)
         aux_hp = blob_u32(0x2C)
+        hitbox_mask = sum(1 << i for i, off in enumerate((0x503,0x543,0x583)) if realtime_blob[off-OFF_CHAR_ID] & 3 == 3)
         # Team meter is owned by the fixed C1 team bank at +0x4C. It is
         # already inside this same 17 KB fighter snapshot, so exposing it on
         # the realtime lane costs no additional Dolphin/process-memory read.
@@ -233,6 +234,8 @@ def read_overlay_input_packet(
             action_frame_raw = _read_u32(base + ACTION_FRAME_OFF)
             action_id = _read_u32(base + ACTION_OFF) & 0x7FFF
 
+        # Missing bulk geometry is unknown, not evidence of an inactive move.
+        hitbox_mask = None
         blockstun_remaining = _read_u32(base + RUNTIME_BLOCKSTUN_REMAINING_OFF)
         hitstun_remaining = _read_u32(base + RUNTIME_HITSTUN_REMAINING_OFF)
         untech_remaining = _read_u32(base + UNTECH_TIMER_OFF)
@@ -266,6 +269,7 @@ def read_overlay_input_packet(
         "action_frame": action_frame,
         "current_hp": current_hp,
         "aux_hp": aux_hp,
+        "hitbox_mask": hitbox_mask,
         "current_meter": current_meter,
         "blockstun_remaining": blockstun_remaining,
         "hitstun_remaining": hitstun_remaining,

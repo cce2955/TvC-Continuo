@@ -2503,6 +2503,7 @@ def _collect_move_preset_rows_from_chr_tbl_base(
     rows: list[dict] = []
     seen: set[int] = set()
 
+    seq_bias = 0xC0 if _verified_seq_base(chr_tbl_base) is not None else 0
     for table_index in range(MOVE_PRESET_CHR_TBL_NUM_ENTRIES - 1):
         off = table_index * 4
         if off + 4 > len(data):
@@ -2516,7 +2517,7 @@ def _collect_move_preset_rows_from_chr_tbl_base(
         if entry % 4 != 0 or entry < MOVE_PRESET_DATA_START_OFF or entry >= len(data):
             continue
 
-        aid = _move_preset_anim_id_after_hdr(data, entry)
+        aid = _move_preset_anim_id_after_hdr(data, entry-seq_bias)
         if not _is_preset_worthy_table_index(table_index, aid, cid):
             continue
         if table_index in seen:
@@ -2535,7 +2536,7 @@ def _collect_move_preset_rows_from_chr_tbl_base(
             else:
                 continue
 
-        move_abs = int(chr_tbl_base) + entry
+        move_abs = int(chr_tbl_base) + entry-seq_bias
         low = table_index & 0xFF
         is_normal = 0x100 <= table_index <= 0x10F and low in MOVE_PRESET_NORMAL_IDS
         score = 95 if is_normal else 80
@@ -3025,7 +3026,7 @@ def _assist_state_id_for_selector_word(owner_base: int, raw_val: int, row: dict 
         if word in seen or word <= 0 or word >= MOVE_PRESET_SLOT_SIZE:
             continue
         seen.add(word)
-        move_data = _read_mem_region_raw(int(chr_tbl_base) + int(word), 0x500)
+        move_data = _read_mem_region_raw((_verified_seq_base(chr_tbl_base) or int(chr_tbl_base)) + int(word), 0x500)
         if not move_data:
             continue
         sid = _move_preset_anim_id_after_hdr(move_data, 0)
@@ -4421,9 +4422,39 @@ def _generic_block_args_and_words_module(graft_addr: int, source: str,
     return _build_generic_selector_graft_block(tuple(words), arg32, arg33)
 
 
+
+# Verified STKE08 sequence layout. The table words are SEQ-relative.
+_CONDOR_NATIVE = bytes.fromhex("0f060027013c000000001610013c00000000174404016000000000583f000000014000013404002000000003000000000401023f00000116")
+def _verified_seq_base(table):
+    if not table: return None
+    header = _read_mem_region_raw(int(table)-0xC0, 16)
+    end = _read_mem_region_raw(int(table)+0xB00, 12)
+    if header == bytes.fromhex("00000011000000400000004000000000") and end == bytes.fromhex("ffffffff6368725f6163740a"):
+        return int(table)-0xC0
+    return None
+
+def _condor_compact_route(row, raw):
+    owner = int(row.get("owner_base") or 0)
+    table = int(row.get("chr_tbl_base") or 0) or _chr_tbl_base_for_owner_base(owner)
+    base = _verified_seq_base(table)
+    if base is None: return {}
+    data = _read_mem_region_raw(table, 0xB00)
+    if not data or len(data)!=0xB00: return {}
+    entries = struct.unpack(">704I", data)
+    if entries[426]!=0x2CDC8: return {}
+    addr = base + entries[426] + 0x214
+    current = _read_mem_region_raw(addr,len(_CONDOR_NATIVE))
+    if current != _CONDOR_NATIVE and not (current and current[:4]==_CONDOR_NATIVE[:4] and current[4:8]==b"\x01\x32\x00\x00" and current[12:]==_CONDOR_NATIVE[12:]):
+        return {}  # cold boot required for damaged old graft
+    if raw is None: return {addr:_CONDOR_NATIVE[:12]}
+    if int(raw) not in entries[256:426] or int(raw) < 0xB0C: return {}
+    return {addr:_CONDOR_NATIVE[:4]+struct.pack(">II",0x01320000,int(raw))}
+
 def _selector_writes_for_row_module(row: dict, raw_val: int | None) -> dict[int, bytes]:
     if not row:
         return {}
+    if int(row.get("char_id") or 0)==27:
+        return _condor_compact_route(row, raw_val)
     graft_addr = int(row.get("block", 0))
     lane_addr = int(row.get("addr", graft_addr))
     typ = str(row.get("typ", ""))
@@ -4773,6 +4804,13 @@ def _resolve_quick_route_row_uncached(owner_base: int, char_id: int | None = Non
     if char_id is not None and int(char_id) > 0:
         slot_char_ids[owner_base] = int(char_id)
 
+    if char_id == 27:
+        table=_chr_tbl_base_for_owner_base(owner_base)
+        base=_verified_seq_base(table)
+        if base is not None:
+            row={"owner_base":owner_base,"char_id":27,"chr_tbl_base":table,"block":base+0x2CFDC,"addr":base+0x2CFDC,"typ":"u32-generic-selector","source":"condor-compact","editable":True}
+            if _condor_compact_route(row,None):return row
+            return None
     hits: list[dict] = []
     _append_route_candidates_for_character(
         owner_base,
@@ -5149,7 +5187,7 @@ def _apply_quick_assist_sync(slot_label: str, quick_index: int, snap: dict | Non
     inst = _inst
     if inst is not None:
         try:
-            inst._record_slot_profile(row, None if raw is None else int(raw), label)
+            inst._record_slot_profile(row, None if raw is None else int(raw), label, publish=False)
             if volnutt_weapon is not None:
                 for key in keys:
                     try:
@@ -5265,7 +5303,7 @@ def _refresh_runtime_profile_route(profile: dict, slot_label: str, char_id: int,
         row_epoch = int(row.get("_assist_epoch", -1))
     except Exception:
         row_epoch = -1
-    if row and row_epoch == int(_ASSIST_CACHE_EPOCH):
+    if row and row_epoch == int(_ASSIST_CACHE_EPOCH) and str(profile.get("slot_label") or slot_label)==str(slot_label) and int(profile.get("owner_base") or 0)==int(_slot_owner_base_from_label(slot_label) or 0):
         return profile
 
     owner_base = _slot_owner_base_from_label(slot_label)
@@ -5275,13 +5313,13 @@ def _refresh_runtime_profile_route(profile: dict, slot_label: str, char_id: int,
         except Exception:
             owner_base = 0
     if not owner_base:
-        return profile
+        return {}
 
     route_char_id = int(char_id or profile.get("char_id") or 0) or None
     new_row = _quick_route_cache_get(int(owner_base), route_char_id)
     if not new_row:
         _schedule_quick_route_prewarm(int(owner_base), route_char_id)
-        return profile
+        return {}
 
     profile = dict(profile)
     profile["row"] = {**dict(new_row), "_assist_epoch": int(_ASSIST_CACHE_EPOCH)}
@@ -5298,8 +5336,8 @@ def _refresh_runtime_profile_route(profile: dict, slot_label: str, char_id: int,
     preset = profile.get("preset")
     if isinstance(preset, dict):
         raw = _selector_word_for_quick_preset(int(owner_base), dict(new_row), preset)
-        if not isinstance(raw, str):
-            profile["word"] = None if raw is None else (int(raw) & 0xFFFFFFFF)
+        if isinstance(raw,str):return {}
+        profile["word"] = None if raw is None else (int(raw) & 0xFFFFFFFF)
     return profile
 
 
@@ -5327,6 +5365,7 @@ def _slot_runtime_profile(slot_label: str, snap: dict, duplicate_char: bool) -> 
                 continue
             default_prof = dict(prof)
             default_prof["slot_label"] = str(slot_label)
+            default_prof["row"] = {**dict(default_prof.get("row") or {}), "_assist_epoch": -1}
             default_prof["word"] = None
             default_prof["label"] = "Default"
             default_prof["is_default"] = True
@@ -5394,7 +5433,7 @@ def _headless_runtime_patch_from_main(snaps: dict) -> None:
         was_window = bool(_HEADLESS_LAST_ASSIST_ATTACK_BY_BASE.get(fighter_base, False))
         _HEADLESS_LAST_ASSIST_ATTACK_BY_BASE[fighter_base] = bool(in_runtime_window)
 
-        if not in_runtime_window:
+        if not in_runtime_window and duplicate_char:
             continue
 
         profile = _slot_runtime_profile(str(slot_label), snap, duplicate_char)
@@ -5406,7 +5445,7 @@ def _headless_runtime_patch_from_main(snaps: dict) -> None:
         weapon = profile.get("volnutt_weapon")
         weapon_key = -1 if weapon is None else int(weapon)
         state_key = int(_snap_state_id_for_runtime(snap) or -1)
-        patch_key = (fighter_base, -1 if raw_val is None else raw_val, weapon_key, state_key)
+        patch_key = (fighter_base, -1 if raw_val is None else raw_val, weapon_key, state_key if duplicate_char else int(_ASSIST_CACHE_EPOCH))
 
         # Duplicate-character mirrors may remain in the assist window for many
         # frames.  Patch early and often enough to beat the game's graft read,
@@ -5418,13 +5457,16 @@ def _headless_runtime_patch_from_main(snaps: dict) -> None:
         if slot_last is not None:
             last_key, last_ts = slot_last
             if last_key == patch_key:
-                if not duplicate_char and was_window:
+                if not duplicate_char:
                     continue
                 if (now_mono - float(last_ts)) < _ASSIST_RUNTIME_WRITE_THROTTLE_SECONDS:
                     continue
 
         if _write_runtime_profile_for_slot(str(slot_label), snap, profile):
             _HEADLESS_LAST_RUNTIME_WRITE_BY_SLOT[str(slot_label)] = (patch_key, now_mono)
+            selected=_HEADLESS_SLOT_ASSIST_PROFILES.get(str(slot_label))
+            if selected and _profile_matches_char(selected,char_id) and selected.get("label")==profile.get("label"):
+                _HEADLESS_SLOT_ASSIST_PROFILES[str(slot_label)]=dict(profile)
             if _HEADLESS_LAST_PATCH_KEY != patch_key:
                 _HEADLESS_LAST_PATCH_KEY = patch_key
                 _assist_log_once(
@@ -5609,6 +5651,7 @@ class AssistScannerWindow:
                 "Double-click a row to choose that fighter's assist. Use Auto Assist Trigger for duplicate characters."
             ),
         ).pack(side="left")
+        ttk.Button(top, text="Choose assist move…", command=self._choose_named_session_assist).pack(side="right", padx=8)
         self._scan_btn = ttk.Button(top, text="Rescan Loaded", command=self._start)
         self._scan_btn.pack(side="right")
 
@@ -5650,6 +5693,33 @@ class AssistScannerWindow:
         frame.grid_columnconfigure(0, weight=1)
         self._tree.bind("<Double-Button-1>", self._on_double_click)
         self._tree.bind("<Button-3>", self._on_right_click)
+
+    def _choose_named_session_assist(self):
+        selected=self._tree.selection()
+        if not selected:
+            self._status.set("Select a loaded fighter first (Refresh Cache or Rescan Loaded).")
+            return
+        h=self._hit_by_iid.get(selected[0],{})
+        owner=int(h.get("owner_base") or 0)
+        cid=int(h.get("char_id") or 0)
+        route=_resolve_quick_route_row(owner,cid) if owner and cid else None
+        if not route:
+            self._status.set("No verified assist route for this fighter.");return
+        table=int(route.get("chr_tbl_base") or 0) or _chr_tbl_base_for_owner_base(owner)
+        choice=self._choose_loaded_move_preset_word(owner,self.root,table)
+        if choice is None:return
+        raw,label=choice
+        data=_read_mem_region_raw(table, MOVE_PRESET_CHR_TBL_NUM_ENTRIES*4) if table else None
+        if not data or raw not in [ _u32be(data,i) for i in range(0,len(data)-3,4) ]:
+            self._status.set("Named assist must start at a native action entry (+0x00). Other offsets are research only.");return
+        matches=[slot for slot,snap in _main_snaps_snapshot().items() if isinstance(snap,dict) and _runtime_snap_char_id(snap)==cid and _slot_owner_base_from_label(slot)==owner]
+        if len(matches)!=1:self._status.set("Fighter slot changed; refresh the loaded fighters.");return
+        writes=_selector_writes_for_row_module(route,raw)
+        if not writes or not self._write_many(writes,"Applied "+label):
+            self._status.set("Route rejected; if Condor was modified earlier, cold boot Dolphin.");return
+        route=dict(route);route["fighter_base"]=h.get("fighter_base",0)
+        self._record_slot_profile(route,raw,label)
+        self._status.set("Session assist: "+label+" (retained when this window closes)")
 
     def _start(self):
         if self._scanning:
@@ -5992,7 +6062,7 @@ class AssistScannerWindow:
         failures = []
         for addr, payload in writes.items():
             try:
-                ok = bool(wbytes(addr, payload))
+                ok = bool(wbytes(addr, payload)) and _read_mem_region_raw(addr,len(payload))==payload
             except Exception as e:
                 failures.append(f"0x{addr:08X}: {e}")
                 continue
@@ -7334,6 +7404,13 @@ class AssistScannerWindow:
         if choice is None:
             return
         raw_val, apply_all = choice
+        if int(h.get("char_id") or 0)==27:
+            writes=_condor_compact_route(h,raw_val)
+            if not writes or not self._write_many(writes,"Condor compact dispatch"):
+                self._status.set("Condor route rejected; use native entry (+0x00) after a fresh game boot.");return
+            self._record_slot_profile(h,raw_val,"Condor assist" if raw_val is not None else "Default")
+            self._status.set("Condor compact route installed");return
+
 
         if raw_val is None:
             if str(h.get("typ", "")) == "u32-anchored-assist-fallback":
@@ -7650,6 +7727,13 @@ class AssistScannerWindow:
         owner_base = int(h.get("owner_base", 0))
         char_id = int(h.get("char_id", 0))
         move_name = str(h.get("move_name", "move"))
+        if char_id==27:
+            route=_resolve_quick_route_row(owner_base,char_id)
+            writes=_condor_compact_route(route or {},raw_val)
+            if writes and self._write_many(writes,"Condor compact dispatch"):
+                self._record_slot_profile(route,raw_val,label)
+            else:self._status.set("Condor route rejected; fresh game boot and native entry required.")
+            return
         payload = struct.pack(">I", raw_val)
 
         try:
@@ -7723,6 +7807,8 @@ class AssistScannerWindow:
         if not ok:
             return
 
+        route=_resolve_quick_route_row(owner_base,char_id)
+        if route:self._record_slot_profile(route,raw_val,label)
         lane_lines = []
         if char_id in (12, 13):
             target_offsets = lane_offsets if apply_all else (lane_offsets[0],)
@@ -7789,7 +7875,7 @@ class AssistScannerWindow:
                 if key not in self._slot_assist_profiles:
                     self._slot_assist_profiles[key] = profile
 
-    def _record_slot_profile(self, h: dict, raw_val: int | None, label: str = "assist") -> None:
+    def _record_slot_profile(self, h: dict, raw_val: int | None, label: str = "assist", publish=True) -> None:
             fighter_base = int(h.get("fighter_base") or 0)
             owner_base = int(h.get("owner_base") or (_owning_chr_tbl(int(h.get("addr", h.get("block", 0)))) or 0))
             char_id = int(h.get("char_id") or 0)
@@ -7811,6 +7897,23 @@ class AssistScannerWindow:
                 keys.add(owner_base)
             for key in keys:
                 self._slot_assist_profiles[key] = profile
+            if publish:
+                matches = [(slot,snap) for slot,snap in _main_snaps_snapshot().items()
+                           if isinstance(snap,dict) and _runtime_snap_char_id(snap)==char_id
+                           and (int(snap.get("base") or 0)==fighter_base or _slot_owner_base_from_label(slot)==owner_base)]
+                if len(matches)==1:
+                    slot,snap=matches[0]
+                    profile["slot_label"]=slot
+                    profile["row"]["_assist_epoch"]=int(_ASSIST_CACHE_EPOCH)
+                    profile["preset"]={"default":True} if raw_val is None else {"word":int(raw_val)}
+                    if raw_val is not None:
+                        table=int(h.get("chr_tbl_base") or 0) or _chr_tbl_base_for_owner_base(owner_base)
+                        data=_read_mem_region_raw(table, MOVE_PRESET_CHR_TBL_NUM_ENTRIES*4) if table else None
+                        indices=[i//4 for i in range(0,len(data)-3,4) if _u32be(data,i)==int(raw_val)] if data else []
+                        if len(indices)==1:profile["preset"]={"table":indices[0],"offset":0}
+                    _HEADLESS_SLOT_ASSIST_PROFILES[slot]=dict(profile)
+                    for key in keys: _HEADLESS_ASSIST_PROFILES[key]=profile
+                    _HEADLESS_LAST_RUNTIME_WRITE_BY_SLOT.pop(slot,None)
 
     def _write_many_silent(self, writes: dict[int, bytes], *, urgent: bool = False) -> bool:
         if not writes:
@@ -7838,6 +7941,8 @@ class AssistScannerWindow:
         return True
 
     def _selector_writes_for_row(self, row: dict, raw_val: int | None) -> dict[int, bytes]:
+        if int(row.get("char_id") or 0)==27:
+            return _condor_compact_route(row, raw_val)
         graft_addr = int(row["block"])
         lane_addr = int(row.get("addr", graft_addr))
         typ = str(row.get("typ", ""))
@@ -8374,6 +8479,39 @@ class AssistScannerWindow:
 _inst = None
 
 
+_ASSIST_TRACE_LAST = {}
+_ASSIST_TRACE_COUNT = 0
+_ASSIST_TRACE_PATH = None
+
+def _trace_assist_timing(snaps):
+    global _ASSIST_TRACE_COUNT, _ASSIST_TRACE_PATH
+    if _ASSIST_TRACE_COUNT >= 1200:return
+    try:
+        import json, os
+        for slot,snap in snaps.items():
+            if not isinstance(snap,dict):continue
+            cid=_runtime_snap_char_id(snap)
+            profile=_HEADLESS_SLOT_ASSIST_PROFILES.get(slot)
+            if cid not in (12,27) or not profile or not _profile_matches_char(profile,cid):continue
+            if not _snap_is_assist_runtime_window(snap):
+                _ASSIST_TRACE_LAST.pop(slot,None);continue
+            base=int(snap.get("base") or 0)
+            if not base:continue
+            raw=_read_mem_region_raw(base+0x503,0x81)
+            flags=[raw[i] for i in (0,0x40,0x80)] if len(raw)==0x81 else []
+            frame=snap.get("realtime_action_frame",snap.get("action_frame"))
+            hp={k:v.get("cur") for k,v in snaps.items() if isinstance(v,dict)}
+            event={"slot":slot,"character":cid,"choice":profile.get("label"),"word":profile.get("word"),"state":_snap_state_id_for_runtime(snap),"frame":frame,"flags":flags,"hp":hp}
+            if _ASSIST_TRACE_LAST.get(slot)==event:continue
+            _ASSIST_TRACE_LAST[slot]=event
+            if _ASSIST_TRACE_PATH is None:
+                from tvcgui.core.paths import resource_path
+                folder=os.path.join(resource_path(),"data","assists");os.makedirs(folder,exist_ok=True)
+                _ASSIST_TRACE_PATH=os.path.join(folder,time.strftime("timing_%Y%m%d_%H%M%S.jsonl"))
+            with open(_ASSIST_TRACE_PATH,"a",encoding="utf-8") as f:f.write(json.dumps({"monotonic":time.monotonic(),**event})+"\n")
+            _ASSIST_TRACE_COUNT+=1
+    except Exception:pass
+
 def tick_assist_profiles_from_main(snaps: dict) -> None:
     """Called once per HUD frame from main.py after snapshots are built."""
     update_assist_context_from_main(snaps)
@@ -8383,7 +8521,8 @@ def tick_assist_profiles_from_main(snaps: dict) -> None:
         # open.  The headless path owns slot-specific mirror-match profiles;
         # the Tk path still handles profiles chosen inside the scanner window.
         _headless_runtime_patch_from_main(snaps)
-        if inst is not None:
+        _trace_assist_timing(snaps)
+        if inst is not None and not _HEADLESS_SLOT_ASSIST_PROFILES:
             inst._runtime_patch_from_main(snaps)
     except Exception as e:
         try:

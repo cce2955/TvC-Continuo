@@ -290,19 +290,20 @@ def write_knockback(
 
 
 def write_hitbox_radius(mv: dict, radius: float) -> bool:
-    if not _has(mv, "abs"):
-        return False
-    # per-move offset if the module discovered it in the GUI
-    off = mv.get("hb_off", FALLBACK_HB_OFFSET)
-    addr = mv["abs"] + off
+    # A guessed legacy offset can land on damage, timing or another action.
+    # A verified 35/0D geometry packet is required even for saved patches.
     try:
-        r = float(radius)
-        ok = wdf32(addr, r)
-        if ok:
-            print(f"[move_writer] wrote HB radius {r} @ {addr:08X} (off={off:#x})")
-        return ok
+        from tvcgui.features.frame_data.geometry_tools import geometry_packets,set_radius,exact,GEOMETRY_SIZE,RADIUS_OFFSET
+        off=int(mv['hb_off']);base=int(mv['abs'])
+        if off<RADIUS_OFFSET or off>0x8000:return False
+        address=base+off-RADIUS_OFFSET
+        raw=exact(rbytes,address,GEOMETRY_SIZE)
+        packets=geometry_packets(raw,address)
+        if len(packets)!=1:return False
+        set_radius(rbytes,wbytes,packets[0],float(radius),lambda:None)
+        return True
     except Exception as e:
-        print("[move_writer] write_hitbox_radius failed:", e)
+        print('[move_writer] radius write refused:',e)
         return False
 
 

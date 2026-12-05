@@ -452,6 +452,8 @@ class HudOverlayManager:
         # changes cannot reuse another fighter's timing for the same action ID.
         self._realtime_fd_timing_by_slot: dict[str, dict] = {}
         self._realtime_fd_family_session_by_slot: dict[str, dict] = {}
+        from tvcgui.features.overlay.live_phase import LivePhaseTracker
+        self._live_phase_tracker = LivePhaseTracker()
         # The GUI reuses the same scan result for hundreds of frames. Building
         # the realtime timing table from every move on every frame was
         # needlessly quadratic in practice; rebuild it only when a new scan
@@ -593,7 +595,7 @@ class HudOverlayManager:
             total = now_ns - int(session.get("started_ns") or now_ns)
         except Exception:
             age = total = _RYU_TATSU_SESSION_MAX_NS + 1
-        if age > _RYU_TATSU_SESSION_MAX_NS or total > _RYU_TATSU_SESSION_MAX_NS:
+        if action_id not in _RYU_TATSU_SECTION_IDS and age > _RYU_TATSU_SESSION_MAX_NS:
             self._realtime_fd_family_session_by_slot.pop(slot, None)
             return None
 
@@ -791,6 +793,12 @@ class HudOverlayManager:
         freeze_rearmed = bool(current_native > 0 and current_freeze > 0 and current_freeze > previous_freeze)
         pending = self._hs_pending_contact_by_victim.get(victim_slot)
         pending_contact = isinstance(pending, dict)
+        if current_native <= 0 and not hp_dropped and previous_native > 0:
+            latest = state.get("latest") or {}
+            if latest.get("victim_slot") == victim_slot:
+                state["latest"] = {}
+            self._hs_pending_contact_by_victim.pop(victim_slot, None)
+            pending_contact = False
 
         # HP can change one packet before the native stun counter appears.  Do
         # not throw that contact away; complete it on the next stun edge.
@@ -834,6 +842,7 @@ class HudOverlayManager:
             "attacker_team": attacker_team,
             "attacker_slot": attacker_slot,
             "victim_slot": victim_slot,
+            "victim_base": int(sample.get("base", 0) or 0),
             "action_id": int(armed.get("action_id", 0) or 0),
             "move_label": str(armed.get("move_label") or ""),
             "clock_source": str(native["clock_source"]),
@@ -1052,10 +1061,14 @@ class HudOverlayManager:
             int(sample.get("decay_counter", 0) or 0),
             int(sample.get("state_flags_6c", 0) or 0) & 0xFFFFFFFF,
             int(sample.get("current_hp", 0) or 0),
-            int(sample.get("aux_hp", 0) or 0),
+            int(sample.get("aux_hp", sample.get("current_hp", 0)) or 0),
             int(sample.get("current_meter", 0) or 0),
             int(sample.get("action_id", 0) or 0),
             bool(sample.get("point_active", False)),
+            sample.get("hitbox_mask"),
+            sample.get("combo_epoch"),
+            sample.get("recovery_epoch"),
+            int(sample.get("base", 0) or 0),
         )
         combat_changed = self._input_bridge_last_combat.get(slot) != combat_key
         self._input_bridge_last_combat[slot] = combat_key
@@ -1088,7 +1101,7 @@ class HudOverlayManager:
             "base": int(sample.get("base", 0) or 0),
             "char_id": int(sample.get("char_id", 0) or 0),
             "current_hp": int(sample.get("current_hp", 0) or 0),
-            "aux_hp": int(sample.get("aux_hp", 0) or 0),
+            "aux_hp": int(sample.get("aux_hp", sample.get("current_hp", 0)) or 0),
             "current_meter": int(sample.get("current_meter", 0) or 0),
             "action_id": int(sample.get("action_id", 0) or 0),
             "action_frame": max(0, int(sample.get("action_frame", 0) or 0)),
@@ -1102,6 +1115,11 @@ class HudOverlayManager:
             "point_active": bool(sample.get("point_active", False)),
         }
         event.update(fd_timing)
+        event["combo_epoch"] = sample.get("combo_epoch")
+        event["recovery_epoch"] = sample.get("recovery_epoch")
+        event["hitbox_mask"] = sample.get("hitbox_mask")
+        char_name = str((self._realtime_fd_timing_by_slot.get(slot) or {}).get("char_name") or "")
+        event["live_phase"] = self._live_phase_tracker.update(slot, sample, (current_char_id == 12 or _is_ryu_character_name(char_name)))
         with self._input_bridge_condition:
             input_was_dirty = self._input_bridge_dirty
             stun_was_dirty = self._stun_bridge_dirty
@@ -1234,7 +1252,7 @@ class HudOverlayManager:
             "seq", "sample_ns", "base", "char_id", "current_hp", "aux_hp", "current_meter", "action_id", "action_frame",
             "blockstun_remaining", "hitstun_remaining", "untech_remaining",
             "impact_freeze_remaining", "fighter_combo_count", "decay_counter",
-            "state_flags_6c", "point_active",
+            "state_flags_6c", "point_active", "hitbox_mask", "combo_epoch", "recovery_epoch", "live_phase",
             "fd_available", "fd_action_id", "fd_char_id", "fd_startup",
             "fd_active_start", "fd_active_end", "fd_active_windows", "fd_recovery",
         )
@@ -1505,6 +1523,8 @@ class HudOverlayManager:
                     for segment in (matched_move.get("hit_segments") or ()):
                         if isinstance(segment, dict):
                             _append_window(segment.get("active_start"), segment.get("active_end"))
+                    for pair in (matched_move.get("active_windows") or []):
+                        if isinstance(pair, (list, tuple)) and len(pair)>=2:_append_window(pair[0],pair[1])
                     active_windows.sort(key=lambda pair: (pair[0], pair[1]))
 
             # Cache move identity as optional metadata for the realtime contact
