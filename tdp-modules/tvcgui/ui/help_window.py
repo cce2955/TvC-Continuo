@@ -17,11 +17,11 @@ HELP_TOPICS: list[tuple[str, str]] = [
 1. Start Dolphin and launch Tatsunoko vs. Capcom.
 2. Enter Training Mode or a match.
 3. Start Continuo and wait for the status rail to say Dolphin hooked.
-4. Use the controls in the top dock to choose what appears in the HUD.
+4. Choose Dashboard, Tournament, Training, Visuals, Balance, or Research in the navigation rail.
 
 The main Continuo window is a control surface. Some buttons toggle layers over the game, while other buttons open dedicated tool windows. Turning the core Overlay off does not disable the other visual or training layers.
 
-A good first setup is HUD Settings > Core, then enable Hitboxes or Hurtboxes only when you need them. Open Tools when you want the dedicated training and setup utilities.""",
+A good first setup is Dashboard > HUD Settings > Core (also available in Visuals). Dashboard provides quick collision toggles, quick assists, Quick Display, Custom Music and Win Score/Queue. Tournament also provides the same music, display and scoring controls. Training contains Character Tools, Assist Setup and trainers; Balance contains frame-data editors and patch export; Research contains diagnostics.""",
     ),
     (
         "HUD Controls",
@@ -60,11 +60,11 @@ Shows or hides the incoming tag resource card.
 Clear
 Hides optional HUD cards without clearing saved data or shutting Continuo down.
 
-Tools
-Expands the Training and Lab / Setup sections.
+Workspaces
+Use the navigation rail to switch between task-specific controls. Navigation does not disable any running game or overlay service.
 
 Help
-Opens this guide from Settings.""",
+Opens this guide from the navigation rail.""",
     ),
     (
         "Visuals",
@@ -101,13 +101,13 @@ Visual slot mapping
         "Character Panels",
         """CHARACTER PANEL CONTROLS
 
-Frame Data
+Frame Data (Balance)
 Opens the detailed Frame Data workbench for the fighter shown in that panel. If the rich profile is not ready, Continuo prepares it automatically.
 
-Profile Monitor
+Profile Monitor (Research)
 Opens that fighter slot's projectile profile monitor. It lists known projectile definitions and follows the matching live projectile when one appears.
 
-Mission Mode
+Mission Mode (Training)
 Turns Mission Mode on or off for that fighter slot. Mission Mode is independent from the normal HUD and collision overlays.
 
 Assist buttons

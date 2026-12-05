@@ -142,6 +142,7 @@ from tvcgui.platform import dolphin as dolphin_platform
 from tvcgui.ptx_mechanics.host import MechanicsHost
 from tvcgui.ui.mechanics_panel import MechanicsPanel
 from tvcgui.ui.character_tools_input import CharacterToolsInput
+from tvcgui.ui.hud_settings_input import HudSettingsInput
 
 _ptx_host = None
 
@@ -483,6 +484,8 @@ from tvcgui.runtime.utilities import (
 
 from tvcgui.ui.help_window import open_help_window
 
+from tvcgui.ui import workspace_navigation as workspace_nav
+from tvcgui.ui.workspace_motion import WorkspaceMotion, shade_rect
 from tvcgui.ui.components import (
     TOP_UI_RESERVED,
     GUI_APP_ACCENT,
@@ -814,6 +817,7 @@ def draw_panel_polished_stats(
     *,
     assist_label: str = "--",
     panel_fx: dict | None = None,
+    show_address: bool = True,
 ) -> None:
     """Compact fighter card with strong hierarchy plus lightweight premium FX."""
     panel_fx = panel_fx or {}
@@ -914,7 +918,7 @@ def draw_panel_polished_stats(
         base_txt = f" @0x{base_addr:08X}" if base_addr else ""
     except Exception:
         base_txt = ""
-    title_text = f"{header}  {char_name}{base_txt}"
+    title_text = f"{header}  {char_name}{base_txt if show_address else ''}"
     title_col = (220, 205, 205) if ko_state else (GUI_TEXT if is_active_panel else (210, 215, 225))
     title_s = _render_outlined_text(smallfont, title_text, title_col, (0, 0, 0), info_w, 1)
     surf.blit(title_s, (info_x, y))
@@ -1042,7 +1046,7 @@ def draw_panel_polished_stats(
         mv_label = "--"
 
     if move_id_dec is not None:
-        move_text = f"Move ID {move_id_dec}: {mv_label}"
+        move_text = f"Move ID {move_id_dec}: {mv_label}" if show_address else f"Move: {mv_label}"
     else:
         move_text = f"Move: {mv_label}"
 
@@ -1094,6 +1098,7 @@ def legacy_main():
     _ptx_host = MechanicsHost(rbytes, wd32, _ptx_attachment, write_bytes=dolphin_platform.wbytes)
     ptx_panel = MechanicsPanel(_ptx_host)
     character_tools_input = CharacterToolsInput(ptx_panel)
+    hud_settings_input = HudSettingsInput()
 
     def _attach_when_available():
         nonlocal attach_generation
@@ -2219,11 +2224,12 @@ def legacy_main():
     running = True
     _last_mouse_buttons = (False, False, False)
     _mouse_input_warned = False
-    # Occasional tooling stays tucked behind the compact Lab drawer so the
-    # top strip remains focused on live overlay/collision controls.
+    # UI-only workspace selection; background services remain independent.
+    active_workspace = "Dashboard"
+    workspace_motion = WorkspaceMotion(os.environ.get("CONTINUO_REDUCED_MOTION", "0") != "1")
+    workspace_inspectors = {name:workspace_nav.default_inspector(name) for name in workspace_nav.WORKSPACES}
     dock_tools_open = False
     dock_tools_progress = 0.0
-    dock_tools_anim_last = time.perf_counter()
 
     # Extra Characters used to tick every HUD frame.  That is too aggressive
     # for character select: the game can render the wheel while the external
@@ -3304,41 +3310,43 @@ def legacy_main():
             elif _hud_command == "research" and open_attack_resolver_window is not None:
                 open_attack_resolver_window()
 
-        dock_anim_now = time.perf_counter()
-        dock_anim_dt = max(0.0, min(0.05, dock_anim_now - dock_tools_anim_last))
-        dock_tools_anim_last = dock_anim_now
-        dock_target = 1.0 if dock_tools_open else 0.0
-        dock_step = dock_anim_dt / 0.22 if dock_anim_dt > 0.0 else 0.0
-        if dock_tools_progress < dock_target:
-            dock_tools_progress = min(dock_target, dock_tools_progress + dock_step)
-        elif dock_tools_progress > dock_target:
-            dock_tools_progress = max(dock_target, dock_tools_progress - dock_step)
-
-        top_ui_reserved = get_top_dock_height(
-            w,
-            bool(dock_tools_open),
-            tools_progress=dock_tools_progress,
-        )
+        workspace_layout = workspace_nav.layout(w, h, active_workspace)
+        # Process navigation before layout/draw, consuming the edge so it
+        # cannot also activate a gameplay command in the new workspace.
+        if not _ptx_host.visible:
+            next_workspace = workspace_nav.choose_workspace(active_workspace, workspace_layout.nav, mouse_clicked_pos)
+            if next_workspace != active_workspace:
+                workspace_inspectors[active_workspace] = active_bottom_tab
+                active_workspace = next_workspace
+                active_bottom_tab = workspace_inspectors[next_workspace]
+                workspace_layout = workspace_nav.layout(w, h, active_workspace)
+                mouse_clicked_pos = mouse_right_clicked_pos = None
+                bottom_tab_fade = None
+                debug_scroll_offset = 0
+        workspace_motion_frame = workspace_motion.update(active_workspace, workspace_layout, t_ms)
+        workspace_left = workspace_layout.left
+        top_ui_reserved = workspace_layout.height
+        content_w = w - workspace_left
         if h > top_ui_reserved:
             _draw_horizontal_gradient(
                 screen,
-                pygame.Rect(0, top_ui_reserved, w, h - top_ui_reserved),
-                (9, 19, 31),
-                (3, 8, 15),
-                255,
+                pygame.Rect(workspace_left, top_ui_reserved, content_w, h - top_ui_reserved),
+                (9, 19, 31), (3, 8, 15), 255,
             )
-        layout = compute_layout(w, max(240, h - top_ui_reserved), snaps)
-
+        layout = compute_layout(content_w, max(240, h - top_ui_reserved), snaps)
         for key, value in layout.items():
             if isinstance(value, pygame.Rect):
+                value.x += workspace_left
                 value.y += top_ui_reserved
 
+        workspace_card_tools = workspace_nav.card_tools(active_workspace)
         # Reserve a real third status line beneath Baroque for the live move
         # label and ID. The Quick Assist strip and action buttons live below
         # that line, so each card needs additional height instead of painting
         # the assist footer over the move text. The lower workspace shifts down
         # by the same total amount.
-        qa_panel_extra = 36 if (h - top_ui_reserved) >= 700 else (30 if (h - top_ui_reserved) >= 560 else 24)
+        qa_panel_extra = (36 if 'quick' in workspace_card_tools and 'mission' in workspace_card_tools else
+                          24 if workspace_card_tools else 0)
         if qa_panel_extra > 0:
             for _key in ("p1c1", "p2c1"):
                 _rect = layout.get(_key)
@@ -3485,6 +3493,9 @@ def legacy_main():
             action_spoof_active=punish_trainer_active,
             tools_open=bool(dock_tools_open),
             tools_progress=dock_tools_progress,
+            workspace=active_workspace,
+            motion_frame=workspace_motion_frame,
+            modal_active=_ptx_host.visible,
             character_tools_open=_ptx_host.visible,
             character_tools_active=bool(_ptx_host.controller and (_ptx_host.controller.jobs.jobs or _ptx_host.controller.pending or _ptx_host.view()["patched"] or _ptx_host.view()["resource_active"])),
             mouse_pos=(mx_h, my_h),
@@ -3502,6 +3513,23 @@ def legacy_main():
         )
         if _character_tools_owns_input:
             mouse_clicked_pos = mouse_right_clicked_pos = None
+        # The HUD editor shares a single input bridge in Dashboard and Visuals.
+        # Open at dock time, and accept either event input or a direct mouse edge.
+        _hud_open, _hud_consumed = hud_settings_input.frame_mouse(
+            button_rect=dock.info_set_btn_rect,
+            mouse_pos=pygame.mouse.get_pos(),
+            left_pressed=pygame.mouse.get_pressed(3)[0],
+            event_pos=mouse_clicked_pos,
+            modal_active=_character_tools_owns_input or _ptx_host.visible,
+        )
+        if _hud_consumed:
+            mouse_clicked_pos = mouse_right_clicked_pos = None
+        if _hud_open:
+            try:
+                from tvcgui.ui.hud_settings_window import open_window as open_hud_settings
+                open_hud_settings(_hud_settings_snapshot())
+            except Exception as exc:
+                print(f"[HUD Settings] could not open: {exc!r}", flush=True)
         _draw_dock_end = time.perf_counter()
 
         # Panel rects
@@ -3574,68 +3602,37 @@ def legacy_main():
                 t_ms,
                 assist_label=current_assist_label,
                 panel_fx=slot_panel_fx,
+                show_address=active_workspace == "Research",
             )
 
-            btn_h = 20
-            btn_gap = 7
+            # Keep the live fighter card, but expose only controls relevant to
+            # the workspace.  Hidden controls have no clickable rectangle.
+            btn_h = 24
             bottom_pad = 8
-            available_btn_w = max(250, panel_rect.width - 20)
-            total_gaps = btn_gap * 2
-            usable_btn_w = max(210, available_btn_w - total_gaps)
-            frame_btn_w = max(68, int(usable_btn_w * 0.29))
-            profile_btn_w = max(88, int(usable_btn_w * 0.36))
-            mission_btn_w = max(82, usable_btn_w - frame_btn_w - profile_btn_w)
-            total_btn_w = frame_btn_w + profile_btn_w + mission_btn_w + total_gaps
-            btn_x = max(10, panel_rect.width - total_btn_w - 10)
             btn_y = panel_rect.height - btn_h - bottom_pad
-
-            frame_btn_local   = pygame.Rect(btn_x, btn_y, frame_btn_w, btn_h)
-            profile_btn_local = pygame.Rect(frame_btn_local.right + btn_gap, btn_y, profile_btn_w, btn_h)
-            mission_btn_local = pygame.Rect(profile_btn_local.right + btn_gap, btn_y, mission_btn_w, btn_h)
-
-            mx, my       = pygame.mouse.get_pos()
-            mx_local     = mx - panel_rect.x
-            my_local     = my - panel_rect.y
-            frame_hover   = frame_btn_local.collidepoint(mx_local, my_local)
-            profile_hover = profile_btn_local.collidepoint(mx_local, my_local)
-            mission_hover = mission_btn_local.collidepoint(mx_local, my_local)
-            flash_left   = panel_btn_flash.get(slot_label, 0)
-
-            draw_glass_button(
-                surf,
-                frame_btn_local,
-                "Frame Data",
-                smallfont,
-                active=flash_left > 0,
-                hover=frame_hover,
-                accent=GUI_APP_ACCENT,
-                fill=(44, 56, 82) if flash_left > 0 else (31, 33, 42),
-                align="center",
-            )
-
-            draw_glass_button(
-                surf,
-                profile_btn_local,
-                "Profile Monitor",
-                smallfont,
-                active=False,
-                hover=profile_hover,
-                accent=GUI_APP_ACCENT,
-                fill=(31, 33, 42),
-                align="center",
-            )
-
-            draw_glass_button(
-                surf,
-                mission_btn_local,
-                "Mission Mode",
-                smallfont,
-                active=(mission_mgr.active_slot == slot_label),
-                hover=mission_hover,
-                accent=GUI_APP_ACCENT,
-                fill=(44, 56, 82) if mission_mgr.active_slot == slot_label else (31, 33, 42),
-                align="center",
-            )
+            button_width = min(175, max(90, panel_rect.width - 20))
+            empty_rect = pygame.Rect(-10000, -10000, 0, 0)
+            frame_btn_local = empty_rect.copy()
+            profile_btn_local = empty_rect.copy()
+            mission_btn_local = empty_rect.copy()
+            if snap and 'frame' in workspace_card_tools:
+                frame_btn_local = pygame.Rect(panel_rect.width-button_width-10, btn_y, button_width, btn_h)
+            if snap and 'profile' in workspace_card_tools:
+                profile_btn_local = pygame.Rect(panel_rect.width-button_width-10, btn_y, button_width, btn_h)
+            if snap and 'mission' in workspace_card_tools:
+                mission_btn_local = pygame.Rect(panel_rect.width-button_width-10, btn_y, button_width, btn_h)
+            mx, my = pygame.mouse.get_pos()
+            mx_local, my_local = mx-panel_rect.x, my-panel_rect.y
+            for rect, label, active in (
+                (frame_btn_local, "Edit frame data", panel_btn_flash.get(slot_label,0)>0),
+                (profile_btn_local, "Profile Monitor", False),
+                (mission_btn_local, "Mission Mode", mission_mgr.active_slot == slot_label),
+            ):
+                draw_glass_button(surf, rect, label, smallfont, active=active,
+                                  hover=rect.collidepoint(mx_local,my_local), accent=GUI_APP_ACCENT,
+                                  fill=(31,38,49), align="center")
+            if 'mission' not in workspace_card_tools:
+                btn_y = panel_rect.height - bottom_pad
 
             # Optional quick-assist buttons. main.py only draws/clicks these;
             # assist_scanner_window owns the JSON, route resolution, and writes.
@@ -3664,43 +3661,30 @@ def legacy_main():
                     flash_quick_index = int(_qi)
                     break
 
-            quick_btn_areas.update(
-                draw_quick_assist_footer(
-                    surf,
-                    panel_rect,
-                    slot_label,
-                    snap,
-                    smallfont,
-                    mx_local=mx_local,
-                    my_local=my_local,
-                    btn_y=btn_y,
-                    get_quick_defs_fn=get_quick_assists_for_slot,
-                    active_quick_index=active_quick_index,
-                    flash_quick_index=flash_quick_index,
-                    slide_anim=quick_assist_slide_by_slot.get(slot_label),
+            if "quick" in workspace_card_tools:
+                quick_btn_areas.update(
+                    draw_quick_assist_footer(
+                        surf,
+                        panel_rect,
+                        slot_label,
+                        snap,
+                        smallfont,
+                        mx_local=mx_local,
+                        my_local=my_local,
+                        btn_y=btn_y,
+                        get_quick_defs_fn=get_quick_assists_for_slot,
+                        active_quick_index=active_quick_index,
+                        flash_quick_index=flash_quick_index,
+                        slide_anim=quick_assist_slide_by_slot.get(slot_label),
+                    )
                 )
-            )
 
             surf = _apply_panel_element_enter_animation(surf, slot_panel_fx, now)
             surf.set_alpha(alpha)
             screen.blit(surf, (panel_rect.x, panel_rect.y))
 
-            frame_btn_rect   = pygame.Rect(
-                panel_rect.x + frame_btn_local.x,
-                panel_rect.y + frame_btn_local.y,
-                frame_btn_w, btn_h,
-            )
-            profile_btn_rect = pygame.Rect(
-                panel_rect.x + profile_btn_local.x,
-                panel_rect.y + profile_btn_local.y,
-                profile_btn_w, btn_h,
-            )
-            mission_btn_rect = pygame.Rect(
-                panel_rect.x + mission_btn_local.x,
-                panel_rect.y + mission_btn_local.y,
-                mission_btn_w, btn_h,
-            )
-            return frame_btn_rect, profile_btn_rect, mission_btn_rect
+            return tuple(r.move(panel_rect.x, panel_rect.y) for r in
+                         (frame_btn_local, profile_btn_local, mission_btn_local))
 
         btn_p1c1, profile_btn_p1c1, mission_btn_p1c1 = blit_panel_with_buttons(r_p1c1, "P1-C1", a_p1c1, "P1-C1")
         btn_p2c1, profile_btn_p2c1, mission_btn_p2c1 = blit_panel_with_buttons(r_p2c1, "P2-C1", a_p2c1, "P2-C1")
@@ -3728,24 +3712,33 @@ def legacy_main():
         lower_top = min(lower_tops) if lower_tops else max(top_ui_reserved, int(h * 0.62))
         status_rail_h = 22
         bottom_workspace_rect = pygame.Rect(
-            0,
+            workspace_left,
             lower_top,
-            w,
+            content_w,
             max(60, h - status_rail_h - lower_top),
         )
 
-        bottom_content_rect, bottom_tab_rects = draw_bottom_workspace_tabs(
-            screen,
-            bottom_workspace_rect,
-            smallfont,
-            active_bottom_tab,
-            pygame.mouse.get_pos(),
-        )
+        if active_workspace in ("Balance", "Visuals", "Tournament"):
+            bottom_content_rect = bottom_workspace_rect.inflate(-12,-10)
+            bottom_tab_rects = {}
+        else:
+            bottom_content_rect, bottom_tab_rects = draw_bottom_workspace_tabs(
+                screen, bottom_workspace_rect, smallfont, active_bottom_tab,
+                pygame.mouse.get_pos(), visible_tabs=workspace_nav.inspector_tabs(active_workspace),
+            )
 
         debug_click_areas = {}
         debug_max_scroll = 0
+        workspace_overview_controls = {}
 
-        if active_bottom_tab == "scan":
+        if active_workspace in ("Balance", "Visuals", "Tournament"):
+            normal_preview_ui = {"controls": {}, "rows": []}
+            from tvcgui.ui.workspace_overview import draw_overview
+            workspace_overview_controls = draw_overview(screen, bottom_content_rect, active_workspace, smallfont,
+                          overlay=overlay_enabled, hitboxes=hitbox_slots, hurtboxes=hurtbox_slots,
+                          ruler=ruler_enabled, scoring=_win_score_active_for_dock())
+
+        elif active_bottom_tab == "scan":
             scan_rect = bottom_content_rect
             scan_surf = pygame.Surface((scan_rect.width, scan_rect.height), pygame.SRCALPHA)
 
@@ -3834,16 +3827,13 @@ def legacy_main():
             draw_activity(screen, bottom_content_rect, font, last_adv_display)
 
         if bottom_tab_fade is not None:
-            try:
-                frac = max(0.0, min(1.0, (now - float(bottom_tab_fade.get("start", 0.0) or 0.0)) / max(0.001, float(bottom_tab_fade.get("dur", 0.18) or 0.18))))
-            except Exception:
-                frac = 1.0
-            if frac >= 1.0:
+            frac = max(0.0, min(1.0, (t_ms - bottom_tab_fade) / 160.0))
+            if frac >= 1.0 or not workspace_motion.enabled:
                 bottom_tab_fade = None
-            else:
-                fade = pygame.Surface((bottom_content_rect.width, bottom_content_rect.height), pygame.SRCALPHA)
-                fade.fill((5, 7, 10, int((1.0 - frac) * 120)))
-                screen.blit(fade, bottom_content_rect.topleft)
+            elif workspace_motion_frame.progress >= 1.0:
+                shade = shade_rect(tuple(bottom_content_rect), frac, peak=22)
+                if shade is not None:
+                    screen.fill(*shade, special_flags=pygame.BLEND_RGB_SUB)
 
         # Write data files for subprocesses. Mission state was already evaluated
         # and published on the fast path above.
@@ -3959,6 +3949,13 @@ def legacy_main():
             text=" | ".join(status_parts),
         )
 
+        # Subtle, short workspace entrance. One in-place blend at most; no
+        # screenshots, extra surfaces, render targets or changes to click regions.
+        if workspace_motion_frame.progress < 1.0 and not _ptx_host.visible:
+            shade = shade_rect((workspace_left, top_ui_reserved, content_w,
+                                max(0, h-top_ui_reserved-22)), workspace_motion_frame.progress)
+            if shade is not None:
+                screen.fill(*shade, special_flags=pygame.BLEND_RGB_SUB)
         if _ptx_host.visible:
             ptx_panel.draw(screen)
             if _character_tools_click is not None:
@@ -3974,6 +3971,12 @@ def legacy_main():
             mouse_clicked_pos = mouse_right_clicked_pos = None
         if mouse_clicked_pos is not None:
             mx, my = mouse_clicked_pos
+
+            if active_workspace == "Balance" and "export" in workspace_overview_controls and workspace_overview_controls["export"].collidepoint(mx,my):
+                from tvcgui.features.frame_data.session_export import open_export_dialog
+                open_export_dialog()
+                mouse_clicked_pos = None
+                continue
 
             if dock.help_btn_rect.collidepoint(mx, my):
                 open_help_window()
@@ -4053,7 +4056,8 @@ def legacy_main():
                 continue
 
             elif dock.as_btn_rect.collidepoint(mx, my):
-                open_assist_scanner_window()
+                # Draw-time mouse bridge opens this window; consume delayed click.
+                pass
                 mouse_clicked_pos = None
                 continue
 
@@ -4065,8 +4069,7 @@ def legacy_main():
                 continue
 
             elif dock.info_set_btn_rect.collidepoint(mx, my):
-                from tvcgui.ui.hud_settings_window import open_window as open_hud_settings
-                open_hud_settings(_hud_settings_snapshot())
+                # Opening is handled once by the shared dock input bridge.
                 mouse_clicked_pos = None
                 continue
 
@@ -4403,7 +4406,7 @@ def legacy_main():
                             traceback.print_exc()
                     elif active_bottom_tab != _tab_key:
                         active_bottom_tab = _tab_key
-                        bottom_tab_fade = {"start": now, "dur": 0.18}
+                        bottom_tab_fade = t_ms if workspace_motion.enabled else None
                     mouse_clicked_pos = None
                     break
 

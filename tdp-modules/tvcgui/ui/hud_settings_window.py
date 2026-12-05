@@ -30,6 +30,10 @@ _VISIBLE_LABELS = (
 def _show(root, snapshot):
     global _WINDOW
     if _WINDOW is not None and _WINDOW.winfo_exists():
+        refresh_snapshot = getattr(_WINDOW, "_refresh_snapshot", None)
+        if refresh_snapshot is not None:
+            refresh_snapshot(snapshot)
+        _WINDOW.deiconify()
         _WINDOW.lift()
         _WINDOW.focus_force()
         return
@@ -38,6 +42,11 @@ def _show(root, snapshot):
     win.title("Continuo | HUD Settings")
     win.geometry("490x640")
     win.configure(bg="#0a111c")
+    # The host root is intentionally hidden. Explicitly raise the editor,
+    # otherwise a live always-on-top overlay can obscure the new Toplevel.
+    win.deiconify()
+    win.lift()
+    win.after_idle(win.focus_force)
     fg, bg, panel = "#e8f0f8", "#0a111c", "#122138"
     tk.Label(win, text="HUD Settings", bg=bg, fg=fg,
              font=("Segoe UI", 14, "bold")).pack(anchor="w", padx=18, pady=(16, 4))
@@ -48,6 +57,14 @@ def _show(root, snapshot):
                    for key in (*hud_settings.HUD_KEYS, *hud_settings.VISIBLE_KEYS)}
     set_label = tk.StringVar(value=str(snapshot.get("hud_info_set", "CUSTOM")).title())
 
+    def refresh_snapshot(values):
+        for key, var in vars_by_key.items():
+            if key in values:
+                var.set(bool(values[key]))
+        set_label.set(str(values.get("hud_info_set", "CUSTOM")).title())
+    win._refresh_snapshot = refresh_snapshot
+
+
     def current_hud():
         return {key: bool(var.get()) for key, var in vars_by_key.items()
                 if key in hud_settings.HUD_KEYS}
@@ -57,7 +74,11 @@ def _show(root, snapshot):
 
     def changed():
         set_label.set("Custom")
-        hud_settings.save_visible_settings({**current_hud(), **current_visible()})
+        try:
+            hud_settings.save_visible_settings({**current_hud(), **current_visible()})
+        except OSError as exc:
+            messagebox.showerror("HUD settings not saved", str(exc), parent=win)
+            return
         hud_settings.submit("hud", current_hud())
 
     tk.Label(win, text="Set", bg=bg, fg=fg, font=("Segoe UI", 10, "bold")).pack(anchor="w", padx=18, pady=(16, 3))
@@ -66,7 +87,6 @@ def _show(root, snapshot):
     for name in ("Core", "Research", "Full"):
         def apply_builtin(name=name):
             set_label.set(name)
-            hud_settings.submit("builtin", name.upper())
             values = {
                 "Core": (False, False, True, True, True, True, False),
                 "Research": (False, False, True, True, True, True, False),
@@ -76,7 +96,12 @@ def _show(root, snapshot):
                 vars_by_key[key].set(value)
             for key in hud_settings.VISIBLE_KEYS:
                 vars_by_key[key].set(True)
-            hud_settings.save_visible_settings({**current_hud(), **current_visible()})
+            try:
+                hud_settings.save_visible_settings({**current_hud(), **current_visible()})
+            except OSError as exc:
+                messagebox.showerror("HUD preset not applied", str(exc), parent=win)
+                return
+            hud_settings.submit("builtin", name.upper())
         tk.Button(set_row, text=name, command=apply_builtin, bg=panel, fg=fg,
                   relief="flat", padx=12).pack(side="left", padx=(0, 7))
     tk.Label(set_row, textvariable=set_label, bg=bg, fg="#35aadc").pack(side="left", padx=8)
@@ -105,8 +130,8 @@ def _show(root, snapshot):
     tk.Button(tools, text="Appearance and positions", command=customize,
               bg=panel, fg=fg, relief="flat", padx=10).pack(side="left", padx=(0, 8))
     def clear():
-        for var in vars_by_key.values():
-            var.set(False)
+        for key in hud_settings.HUD_KEYS:
+            vars_by_key[key].set(False)
         changed()
     tk.Button(tools, text="Clear cards", command=clear,
               bg=panel, fg=fg, relief="flat", padx=10).pack(side="left")

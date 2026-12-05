@@ -2280,16 +2280,11 @@ class LeanFrameDataWindow(FDCellEditorsMixin):
         return out
 
     def _export_balance_patch(self):
-        from .portable_patch import build_entries
-        try:
-            chars,skipped=build_entries([e for h in SESSION_HISTORIES.values() for e in h.entries])
-            if not chars:raise ValueError(f'No portable move edits recorded ({skipped} unsupported edits).')
-            path=filedialog.asksaveasfilename(parent=self.root,title="Export balance patch",initialfile="Continuo_balance.json",defaultextension=".json",filetypes=[("Balance patch","*.json")])
-            if not path:return
-            with open(path,"w",encoding="utf-8") as f:json.dump({"schema":FDPatchRuntime.SCHEMA,"title":"Continuo balance patch","characters":chars},f,indent=2)
-            self._status_var.set(f'Exported {sum(len(c["changes"]) for c in chars.values())} verified move(s); {skipped} nonportable edit(s) skipped.')
-            messagebox.showinfo('Balance patch',f'Share the JSON with another updated Continuo user. Put it in fd_patches and load the matching character. {skipped} unsupported edit(s) excluded.',parent=self.root)
-        except Exception as exc:messagebox.showerror('Export balance patch',str(exc),parent=self.root)
+        from .session_export import export_dialog
+        result=export_dialog(self.root)
+        if result:
+            count,skipped=result
+            self._status_var.set(f'Exported {count} verified move(s); {skipped} nonportable edit(s) skipped.')
 
     def _save_patch(self):
         if not self._dirty_refs:

@@ -13,6 +13,8 @@ from collections import OrderedDict
 
 import pygame
 
+from tvcgui.ui import workspace_navigation as workspace_nav
+
 from tvcgui.runtime.megacrash import (
     MEGACRASH_TRAINER_DEFAULT_CHANCE,
     MEGACRASH_TRAINER_DEFAULT_COOLDOWN_SEC,
@@ -487,6 +489,8 @@ def draw_slot_chip(
     hover: bool,
     compact: bool = False,
 ) -> None:
+    if rect.width <= 0 or rect.height <= 0:
+        return
     base = (16, 27, 42) if enabled else (13, 21, 33)
     left = _mix_col(base, accent, 0.13 if enabled else 0.025)
     right = _darken(base, 3)
@@ -658,8 +662,12 @@ def get_top_dock_height(
     tools_open: bool = False,
     *,
     tools_progress: float | None = None,
+    workspace: str | None = None,
+    height: int = 800,
 ) -> int:
     """Return the animated vertical space reserved by the command dock."""
+    if workspace is not None:
+        return workspace_nav.layout(width, height, workspace).height
     _closed_sections, closed_height = _command_dock_layout(width, False)
     _open_sections, open_height = _command_dock_layout(width, True)
     if tools_progress is None:
@@ -714,6 +722,53 @@ class DockRegions:
     character_tools_rect: pygame.Rect
 
 
+
+def _draw_workspace_navigation(screen, layout, workspace, mouse_pos, motion_frame=None):
+    """Draw a quiet navigation rail; command actions remain in their old handlers."""
+    def cached_font(size, bold=False):
+        key = ("workspace", size, bold)
+        if key not in _DOCK_FONT_CACHE:
+            _DOCK_FONT_CACHE[key] = pygame.font.SysFont("segoeui", size, bold=bold)
+        return _DOCK_FONT_CACHE[key]
+    regular = cached_font(15)
+    small = cached_font(12)
+    title = cached_font(24, True)
+    w,h = screen.get_size()
+    if layout.left:
+        pygame.draw.rect(screen, (10,17,28), (0,0,layout.left,h-22))
+        pygame.draw.line(screen,(37,53,70),(layout.left-1,0),(layout.left-1,h-22))
+        screen.blit(_fit_text(cached_font(19, True),"CONTINUO",GUI_TEXT,layout.left-26),(13,17))
+        screen.blit(_fit_text(small,"TvC toolkit",GUI_TEXT_DIM,layout.left-28),(14,43))
+    else:
+        pygame.draw.rect(screen,(10,17,28),(0,0,w,layout.top))
+    for name, bounds in layout.nav.items():
+        rect=pygame.Rect(bounds)
+        selected=name==workspace
+        hovered=rect.collidepoint(mouse_pos)
+        if selected or hovered:
+            pygame.draw.rect(screen,(26,51,73) if selected else (20,31,46),rect,border_radius=6)
+        if selected and motion_frame is None:
+            pygame.draw.rect(screen,GUI_APP_ACCENT,(rect.x,rect.y+5,3,max(1,rect.height-10)),border_radius=2)
+        label=_fit_text(regular,name,GUI_TEXT if selected or hovered else GUI_TEXT_MUTED,rect.width-18)
+        screen.blit(label,(rect.x+10,rect.centery-label.get_height()//2))
+    if motion_frame is not None:
+        pygame.draw.rect(screen,GUI_APP_ACCENT,motion_frame.rail,border_radius=2)
+    r=pygame.Rect(layout.global_controls['help'])
+    draw_glass_button(screen,r,'Help',small,hover=r.collidepoint(mouse_pos),accent=GUI_APP_ACCENT)
+    header=pygame.Rect(layout.header)
+    shift = motion_frame.header_shift if motion_frame is not None else 0
+    # Constant text-cache keys: reserve the tiny entrance offset even at rest.
+    text_width = max(1, header.width-6)
+    screen.blit(_fit_text(title,workspace,GUI_TEXT,text_width),(header.x+shift,header.y))
+    screen.blit(_fit_text(small,workspace_nav.DESCRIPTIONS[workspace],GUI_TEXT_MUTED,text_width),(header.x+shift,header.y+29))
+    pygame.draw.line(screen,(35,50,66),(header.x,header.bottom+2),(header.right,header.bottom+2))
+    if motion_frame is not None and motion_frame.progress < 1.0:
+        length = round(min(180,header.width)*motion_frame.underline_fraction)
+        if length > 0:
+            strength = 4*motion_frame.progress*(1-motion_frame.progress)
+            pygame.draw.line(screen,_mix_col((35,50,66),GUI_APP_ACCENT,strength),(header.x,header.bottom+2),(header.x+length,header.bottom+2),1)
+
+
 def draw_top_command_dock(
     screen: pygame.Surface,
     smallfont: pygame.font.Font,
@@ -754,6 +809,9 @@ def draw_top_command_dock(
     action_spoof_active: bool = False,
     tools_open: bool = False,
     tools_progress: float | None = None,
+    workspace: str | None = None,
+    motion_frame=None,
+    modal_active: bool = False,
     character_tools_open: bool = False,
     character_tools_active: bool = False,
     mouse_pos: tuple[int, int],
@@ -786,19 +844,34 @@ def draw_top_command_dock(
             button_rects = {key: value.move(0, -reveal_shift) for key, value in button_rects.items()}
             sections[section_key] = (section_rect, button_rects)
 
-    dock_rect = pygame.Rect(0, 0, width, dock_h)
-    _draw_horizontal_gradient(screen, dock_rect, (12, 25, 40), (5, 10, 18), 255)
-    pygame.draw.line(screen, (49, 132, 174), (0, 0), (width, 0), 1)
-    pygame.draw.line(screen, (31, 49, 67), (0, dock_rect.bottom - 1), (width, dock_rect.bottom - 1))
+    nav_layout = None
+    if workspace is not None:
+        nav_layout = workspace_nav.layout(width, _height, workspace)
+        dock_h = nav_layout.height
+        # Reuse the existing command drawing/dispatch code, but give every
+        # hidden command an empty, offscreen rect (including mouse bridges).
+        sections = {key: (pygame.Rect(-10000,-10000,0,0),
+                          {k:pygame.Rect(r) for k,r in rects.items()})
+                    for key,rects in nav_layout.commands.items()}
+        tools_progress = 1.0  # traverse every handler, not just the old Lab
+        dock_rect = pygame.Rect(0,0,width,dock_h)
+        _draw_horizontal_gradient(screen, pygame.Rect(nav_layout.left,0,width-nav_layout.left,dock_h), (11,22,35),(5,10,18),255)
+        _draw_workspace_navigation(screen, nav_layout, workspace, mouse_pos, motion_frame)
+    else:
+        dock_rect = pygame.Rect(0, 0, width, dock_h)
+        _draw_horizontal_gradient(screen, dock_rect, (12, 25, 40), (5, 10, 18), 255)
+        pygame.draw.line(screen, (49, 132, 174), (0, 0), (width, 0), 1)
+        pygame.draw.line(screen, (31, 49, 67), (0, dock_rect.bottom - 1), (width, dock_rect.bottom - 1))
 
-    dock_size = 11 if width >= 760 else 10
-    dockfont = _DOCK_FONT_CACHE.get(dock_size)
+    dock_size = (13 if width >= 760 else 12) if nav_layout is not None else (11 if width >= 760 else 10)
+    dock_key = ("workspace_controls",dock_size) if nav_layout is not None else dock_size
+    dockfont = _DOCK_FONT_CACHE.get(dock_key)
     if dockfont is None:
         try:
-            dockfont = pygame.font.SysFont("consolas", dock_size)
+            dockfont = pygame.font.SysFont("segoeui" if nav_layout is not None else "consolas", dock_size)
         except Exception:
             dockfont = smallfont
-        _DOCK_FONT_CACHE[dock_size] = dockfont
+        _DOCK_FONT_CACHE[dock_key] = dockfont
 
     off = pygame.Rect(-10000, -10000, 0, 0)
     ps_btn_rect = off.copy()
@@ -832,6 +905,8 @@ def draw_top_command_dock(
 
     def draw_section(key: str) -> dict[str, pygame.Rect]:
         section_rect, rects = sections[key]
+        if nav_layout is not None:
+            return rects
         accent = section_accents.get(key, GUI_APP_ACCENT)
         left = _mix_col((13, 24, 38), accent, 0.10)
         _draw_horizontal_gradient(screen, section_rect, left, (7, 13, 22), 250)
@@ -867,12 +942,12 @@ def draw_top_command_dock(
         active=bool(character_tools_open or character_tools_active),
         hover=character_tools_rect.collidepoint(mx,my), accent=GUI_CONFIRM,
         fill=(31,46,40) if character_tools_active else (27,33,45), align="center")
-    help_btn_rect = off.copy()
+    help_btn_rect = pygame.Rect(nav_layout.global_controls["help"]) if nav_layout is not None else off.copy()
     # This button owns its click bridge, keeping the legacy dock return tuple
     # stable for existing HUD callers.
     from tvcgui.ui.settings_dock import settings_dock
     settings_dock.frame_mouse(
-        inside=settings_btn_rect.collidepoint(mx, my),
+        inside=not modal_active and settings_btn_rect.collidepoint(mx, my),
         left_pressed=pygame.mouse.get_pressed(3)[0],
     )
     # Standalone Music Setup opens from the top-right of the main HUD. Keep
@@ -882,8 +957,8 @@ def draw_top_command_dock(
         from tvcgui.features.audio.music_player import controller as _top_music
         from tvcgui.features.audio.music_dock import music_dock as _top_music_dock
         _top_music_dock.frame_mouse(
-            visible=True,
-            inside=music_button_rect.collidepoint(mx, my),
+            visible=bool(music_button_rect.width),
+            inside=not modal_active and music_button_rect.collidepoint(mx, my),
             left_pressed=pygame.mouse.get_pressed(3)[0],
         )
         music_active = _top_music.dock_active()
@@ -908,20 +983,20 @@ def draw_top_command_dock(
     )
     native_editor_rect = hud["native_editor"]
     pressed = bool(pygame.mouse.get_pressed(3)[0])
-    if pressed and not _NATIVE_EDITOR_PRESSED and as_btn_rect.collidepoint(mx,my):
+    if pressed and not modal_active and not _NATIVE_EDITOR_PRESSED and as_btn_rect.collidepoint(mx,my):
         from tvcgui.features.assists.backend import open_assist_scanner_window
         open_assist_scanner_window()
-    if pressed and not _NATIVE_EDITOR_PRESSED and native_editor_rect.collidepoint(mx, my):
+    if pressed and not modal_active and not _NATIVE_EDITOR_PRESSED and native_editor_rect.collidepoint(mx, my):
         from tvcgui.features.native_tournament.window import open_editor
         open_editor()
     quick_rect = hud["quick_display"]
-    if pressed and not _NATIVE_EDITOR_PRESSED and quick_rect.collidepoint(mx, my):
+    if pressed and not modal_active and not _NATIVE_EDITOR_PRESSED and quick_rect.collidepoint(mx, my):
         from tvcgui.features.native_tournament.window import open_quick_display
         open_quick_display()
     draw_glass_button(screen, quick_rect, "Quick Display", dockfont, active=False,
         hover=quick_rect.collidepoint(mx, my), accent=GUI_APP_ACCENT, fill=(27,33,45), align="center")
     bug_rect = hud["bug_report"]
-    if pressed and not _NATIVE_EDITOR_PRESSED and bug_rect.collidepoint(mx, my):
+    if pressed and not modal_active and not _NATIVE_EDITOR_PRESSED and bug_rect.collidepoint(mx, my):
         from tvcgui.core.bug_report import open_window
         open_window()
     draw_glass_button(screen, bug_rect, "Report a Bug", dockfont, active=False,
@@ -961,7 +1036,8 @@ def draw_top_command_dock(
         arrow = [(arrow_x - 4, arrow_y + 2), (arrow_x, arrow_y - 2), (arrow_x + 4, arrow_y + 2)]
     else:
         arrow = [(arrow_x - 4, arrow_y - 2), (arrow_x, arrow_y + 2), (arrow_x + 4, arrow_y - 2)]
-    pygame.draw.lines(screen, GUI_ACCENT_GOLD, False, arrow, 2)
+    if tools_btn_rect.width > 0:
+        pygame.draw.lines(screen, GUI_ACCENT_GOLD, False, arrow, 2)
     hb_btn_rect = visual["hb_btn"]
     hurt_btn_rect = visual["hurt_btn"]
     ruler_btn_rect = visual["ruler_btn"]
@@ -1105,7 +1181,7 @@ def draw_top_command_dock(
             fill=(43, 58, 86) if char_test_active else (27, 33, 45), align="center",
         )
         draw_glass_button(
-            screen, _CHAR_SELECT_VISUALS_RECT, "Visuals", dockfont,
+            screen, _CHAR_SELECT_VISUALS_RECT, "Select Visuals" if nav_layout is not None else "Visuals", dockfont,
             active=False, hover=_CHAR_SELECT_VISUALS_RECT.collidepoint(mx, my), accent=GUI_ACCENT_PURPLE,
             fill=(43, 38, 68), align="center",
         )
@@ -1308,6 +1384,7 @@ def draw_bottom_workspace_tabs(
     smallfont: pygame.font.Font,
     active_tab: str,
     mouse_pos: tuple[int, int],
+    *, visible_tabs=None,
 ) -> tuple[pygame.Rect, dict[str, pygame.Rect]]:
     """Draw a responsive lower workspace with one calm active accent."""
     mx, my = mouse_pos
@@ -1327,6 +1404,8 @@ def draw_bottom_workspace_tabs(
         ("activity", "ACTIVITY", GUI_DANGER),
     ]
 
+    if visible_tabs is not None:
+        tabs = [t for t in tabs if t[0] in visible_tabs]
     tab_rects: dict[str, pygame.Rect] = {}
     x = rect.x + pad
     y = rect.y + pad

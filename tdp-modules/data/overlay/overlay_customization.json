@@ -1,4 +1,5 @@
 {
+  "contextual_hud": true,
   "show_health": true,
   "show_stun": true,
   "show_inputs": true,
