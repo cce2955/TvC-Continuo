@@ -1,9 +1,0 @@
-﻿address,operation,evidence
-80179440–80179458,Top-byte dispatch,Fetch opcode; group byte × 4 indexes 80387F60.
-80178F9C,Context iteration,Owner +0x30 context count; pointers from owner+0x10.
-80179140–80179184,Wait handling,Context slot 29 (+0x74): negative skips main PC; positive decremented; zero resumes.
-80179190–801791D8,Run until yield,"Read saved PC, increment owner+0x78, repeatedly dispatch and save nonzero returned PCs."
-801791E4–80179208,Secondary stream,Context slot 30 (+0x78) dispatches separately; exact stream purpose not established.
-80163DD0–80163E90,Delayed repeat,"Resolve count/delay, execute body instruction count once, decrement repeat count and save repeat PC or end PC; set wait."
-80163E94–80163EF8,Immediate repeat,Execute body instruction count for each positive remaining repetition in same call.
-80163F00–80163F08,Clear repeat,Clear context +0x64/+0x68; advance PC.

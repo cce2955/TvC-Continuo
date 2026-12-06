@@ -1,9 +1,0 @@
-﻿selector,kind,resolution,evidence
-00–20,Context word slot,context + 4 × selector,8016353C–8016354C
-"22,23,24,26,29",Fixed global base,address from native selector helper,80163440–801634B8
-2B,Inline 32-bit literal,next word (raw bits),80163564–80163570
-2C,Indirect base + byte offset,"inline offset + pointer from slot, global base or recursively resolved operand",80163574–801635EC
-2D,SEQ vector,0x8048B2F8 + 12 × index; index < 16,801635F0–80163634; assertion 80354164
-2E,SEQ matrix,0x8048B3B8 + 48 × index; index < 4,80163638–8016367C; assertion 8035418F
-2F,Local array direct,owner[+0x7C] + 4 × index; index < owner[+0x80],80163680–801636C4; assertion 803541BA
-30,Local array indirect,"same array, index from nested operand",801636C8–8016371C; assertion 803541EC
