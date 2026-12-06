@@ -1,0 +1,31 @@
+Omotchama: reconstructed schedule fetch (effect SEQ offsets, not RAM addresses)
+Source: prior research manifest ya2_pattern_manifest.json, regions[1].
+Live observations established attack IDs 5 Palm, 6 Headbutt, 7 Sumo Slam; 8 approach; 9 stay by Yatterman-2. These are schedule values, not VM opcodes.
+
+9D58 0401080A  slot8 = slotA
+9D5C 05020808 0000002B 0000000B  slot8 *= 11
+9D68 05020808 0000002B 00000002  slot8 *= 2
+9D74 0502090B 0000002B 00000002  slot9 = slotB * 2
+9D80 05000908 00000009           slot9 = slot8 + slot9
+9D88 16FC0009 00000000 0000EF9C  result = table[slot9]
+9D94 0401081C                     slot8 = result
+9D98 04060009                     slot9++
+9D9C 16FC0009 00000000 0000EF9C  result = table[slot9]
+9DA8 0401091C                     slot9 = result
+9DAC 0402082B FFFFFFFF            compare slot8 against -1
+9DB4 onward: branch/dispatch candidates (not yet decoded)
+
+Working reconstruction: word index = 22 * pattern + 2 * step; fetch command and parameter from SEQ+0xEF9C. Each native pattern contains 11 pairs including (-1,-1). This explains why extending the table without changing indexing or allocation is unsafe. Slot A/B roles and exact live execution context remain hypotheses; no loop patch yet.
+
+Operand resolver 801634C8 masks low byte at 801634F0. Selectors below 0x21 use context/variable base r4 + selector*4 (8016353C–8016354C). Selector 0x2B uses inline word (80163564–8016356C). Context+0x6C and +0x70 are result locations, not confirmed fighter offsets.
+
+V2 CONTROL FLOW (static reconstruction from the saved script regions)
+000C: relative jump; target = address of displacement word + aligned displacement.
+000D: branch if integer result == 0. 000E: branch if integer result != 0.
+0016: bounded indexed switch, entries relative to each displacement word.
+9DAC compares command with -1. 9DB4 jumps to A30C on equality.
+9DBC dispatches command via ten entries. Cases 5,6,7 lead to 9F98,A030,A14C.
+Palm A024, Headbutt A140, Slam A220: 0406000B increments local slot B.
+Their next 000C jumps all resolve to 9954. This is a common continuation loop.
+The wait paths at A000/A054/A1B4 use 000E to branch when timing != -1.
+The target A30C and loop entry 9954 are not present in the saved regions; their bodies need further extraction and validation. No repeat or termination patch is implemented.

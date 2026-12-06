@@ -185,6 +185,13 @@ def commit_name(index, expected, value):
         return True
 
 
+def swap_names():
+    """Swap the two session-only player names atomically."""
+    with lock:
+        config['names'] = list(reversed(config['names']))
+        return list(config['names'])
+
+
 def rotate(winner):
     names, q, rule = list(config['names']), config['queue'], config['rotation']
     if rule == 'manual' or not q or (rule == 'both' and len(q)<2): return

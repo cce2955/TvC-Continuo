@@ -144,6 +144,7 @@ def _show_window(root):
     fighter_order = tk.StringVar(value=st['fighter_order'])
     stage_end_mode = tk.StringVar(value=st.get('stage_end_mode', 'match'))
     fighter_end_mode = tk.StringVar(value=st.get('fighter_end_mode', 'match'))
+    rematch_music = tk.StringVar(value=st.get('rematch_music', 'battle'))
     fighter_switch = tk.StringVar(value=st['fighter_switch'])
     tag_scope = tk.StringVar(value=st.get('tag_scope', 'both'))
     low_health_enabled = tk.BooleanVar(value=st.get('low_health_enabled', False))
@@ -307,6 +308,14 @@ def _show_window(root):
              sliderrelief='flat').pack(fill='x')
 
     rules = tabs['Rules']
+    rematch_card = _card(rules)
+    rematch_card.pack(fill='x', pady=(0, 8))
+    _label(rematch_card, 'Versus rematch music', color=TEXT, bold=True).pack(anchor='w')
+    _picklist(rematch_card, rematch_music,
+              [('Keep stage / fighter theme', 'battle'), ('Winner theme', 'winner')]).pack(
+                  anchor='w', pady=(5, 0))
+    _label(rematch_card, 'Keep the battle song; Winner theme falls back to the stage if Results is empty.',
+           color=DIM, size=8).pack(anchor='w', pady=(4, 0))
     low_card = _card(rules)
     low_card.pack(fill='x', pady=(0, 8))
     tk.Checkbutton(low_card, text='Use low health music', variable=low_health_enabled,
@@ -733,6 +742,7 @@ def _show_window(root):
                                  stage_order=stage_order.get(), fighter_order=fighter_order.get(),
                                  stage_end_mode=stage_end_mode.get(),
                                  fighter_end_mode=fighter_end_mode.get(),
+                                 rematch_music=rematch_music.get(),
                                  fighter_switch=fighter_switch.get(), tag_scope=tag_scope.get(),
                                  low_health_enabled=low_health_enabled.get(),
                                  low_health_threshold=threshold,
@@ -765,7 +775,7 @@ def _show_window(root):
 
     # Segmented choices and volume take effect without pressing Apply.
     for control in (output, source, stage_order, fighter_order,
-                    stage_end_mode, fighter_end_mode, fighter_switch, tag_scope,
+                    stage_end_mode, fighter_end_mode, rematch_music, fighter_switch, tag_scope,
                     low_health_enabled, low_health_threshold, ignore_tag_out,
                     ignore_dhc, ignore_var, ignore_cross_counter, fighter_change_cooldown,
                     slot, scene, stage, character, volume, resource):

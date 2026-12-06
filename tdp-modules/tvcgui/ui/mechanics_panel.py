@@ -7,6 +7,9 @@ from tvcgui.ui.components import draw_glass_button
 from tvcgui.ptx_mechanics.resources import AMMO_SHORT, value_name
 from tvcgui.ptx_mechanics.labels import CHOICE_NAMES, weapon_name, ammo_unit, ammo_count, ammo_status, choose_slot, ammo_presets, attack_equivalent, preset_label
 
+from tvcgui.ptx_mechanics.omotchama import (native_schedule,preset_schedule,block as chama_block,NATIVE_ATTACK,MAX_WAIT)
+from tvcgui.ui.chama_dropdown import ChamaDropdown, friendly_status, CHAMA_LABELS
+
 class MechanicsPanel:
     def __init__(self, host):
         self.host = host
@@ -19,6 +22,12 @@ class MechanicsPanel:
         self.heal_entry = AmmoEntry(500,"healing percentage")
         self.orb_draft = [50,25,25]
         self.orb_entry = AmmoEntry(100,"orb percentage",minimum=0)
+        self.chama_draft = list(native_schedule(0))
+        self.chama_binding = None
+        self.chama_entry = AmmoEntry(MAX_WAIT,'stay duration')
+        self.chama_menu = ChamaDropdown()
+        self.chama_menu_rows = []
+        self.chama_anchors = {}
 
     def _entry_context(self, bank):
         v=self.host.view(); c=self.host.controller
@@ -87,6 +96,33 @@ class MechanicsPanel:
             if self.orb_entry.poll(self._orb_context(ctx[0]),self._pressed_keys(),pygame.key.get_focused())=='submit':self._submit_orb()
         except Exception as e:self.notice=str(e)
 
+    def _chama_context(self):
+        v=self.host.view();c=self.host.controller
+        if not c or not c.snapshot or not v['fresh'] or not v.get('chama_training') or v.get('chama_locked') or not any(a['slot']==self.selected for a in v.get('chamas',[])):return None
+        return (self.host.token,self.host.chama.identity(c.snapshot),self.selected)
+
+    def _chama_refresh(self):
+        ctx=self._chama_context()
+        if ctx is not None and ctx!=self.chama_binding:
+            p=self.host.view()['chama_pattern']
+            self.chama_draft=list(p if type(p) is tuple else native_schedule(p if p in (0,1,2) else 0))
+            self.chama_binding=ctx;self.chama_entry.cancel()
+        if self.chama_entry.context and (ctx is None or self.chama_entry.context[1]!=ctx):self.chama_entry.cancel()
+
+    def _chama_submit(self):
+        ctx=self.chama_entry.context
+        if not ctx or ctx[1]!=self._chama_context() or self.chama_draft[ctx[0]][0]!=9:
+            self.chama_entry.cancel();raise ValueError('Fighter or command changed; select a stay duration again')
+        self.chama_draft[ctx[0]]=(9,self.chama_entry.value());self.chama_entry.cancel();self.notice=''
+
+    def _chama_poll(self):
+        ctx=self.chama_entry.context
+        if ctx is None:return
+        try:
+            live=self._chama_context()
+            if self.chama_entry.poll((ctx[0],live) if live else None,self._pressed_keys(),pygame.key.get_focused())=='submit':self._chama_submit()
+        except Exception as e:self.notice=str(e)
+
     def _font(self, size):
         if size not in self.fonts:
             self.fonts[size] = pygame.font.SysFont('Segoe UI', size)
@@ -103,6 +139,8 @@ class MechanicsPanel:
 
     def draw(self, screen):
         self.buttons = []
+        self.chama_menu_rows = []
+        self.chama_anchors = {}
         w,h = screen.get_size()
         shade = pygame.Surface((w,h),pygame.SRCALPHA); shade.fill((0,0,0,160)); screen.blit(shade,(0,0))
         panel = pygame.Rect(0,0,min(860,w-12),min(590,h-12)); panel.center=(w//2,h//2)
@@ -134,13 +172,16 @@ class MechanicsPanel:
         entries.update({slot:'Roll' for slot in rolls})
         sokis={r['slot']:r for r in v['sokis']}
         entries.update({slot:'Soki' for slot in sokis})
+        chamas={r['slot']:r for r in v.get('chamas',[])}
+        entries.update({slot:'Yatterman-2' for slot in chamas})
         try:self._selection(v,entries)
         except Exception as e:self.notice=str(e)
-        self._poll_ammo_entry();self._poll_heal_entry();self._poll_orb()
+        self._poll_ammo_entry();self._poll_heal_entry();self._poll_orb();self._chama_refresh();self._chama_poll()
         v=self.host.view(); p=v['ptx']; choices=v['pending'] or v['choices']; fresh=v['fresh']
         resource=resources.get(self.selected)
         roll=rolls.get(self.selected)
         soki=sokis.get(self.selected)
+        chama=chamas.get(self.selected)
         fighters={a['slot']:a for a in v['fighters']}
         text('Character Tools',12,f=title)
         button(pygame.Rect(panel.right-234,yy(10),146,max(18,int(30*sy))),'Follow active: '+('ON' if self.follow_active else 'OFF'),('follow',),self.follow_active)
@@ -148,9 +189,40 @@ class MechanicsPanel:
         if entries:
             row(48,[(f'{slot} {name}'+(' *' if fighters.get(slot,{}).get('active') else ''),('select',slot),self.selected==slot,fresh) for slot,name in entries.items()])
         else:
-            text('Waiting for PTX-40A, Saki, Polimar, Roll or Soki in an active battle.',49,(163,187,211))
+            text('Waiting for PTX-40A, Saki, Polimar, Roll, Soki or Yatterman-2 in battle.',49,(163,187,211))
         active=fighters.get(self.selected,{}).get('active')
-        if soki:
+        if chama:
+            can=fresh and v['chama_training'] and not v['chama_locked']; applied=v['chama_pattern']; pending=v['chama_pending']; chosen=applied if pending is None else pending
+            text('Omotchama',83,f=title)
+            text(('Summoned' if chama['summoned'] else 'Not summoned')+'  •  Training only',110,(163,211,228),small)
+            row(132,[(label,('chama_native',i),chosen==i,can) for i,label in [(-1,'Default (random)'),(0,'Pattern A'),(1,'Pattern B'),(2,'Pattern C')]])
+            row(166,[(label,('chama_preset',label),False,can) for label in ('Aggressive','Palm barrage','Bodyguard')]+[('Apply pattern',('chama_apply',),type(chosen) is tuple,can)])
+            text('Build your attack sequence',198,(163,187,211),small)
+            editing=self.chama_entry.context
+            gap=8; cw=(width-gap)//2
+            def dropdown(rect,label,kind,i,options,selected):
+                key=(kind,i)
+                self.chama_anchors[key]=(rect,options,selected)
+                button(rect,label,('chama_dropdown',kind,i),self.chama_menu.key==key,can)
+                ax=rect.right-12; ay=rect.centery
+                pygame.draw.polygon(screen,(155,188,215) if can else (77,93,110),[(ax-4,ay-2),(ax+4,ay-2),(ax,ay+3)])
+            for i,(c,n) in enumerate(self.chama_draft):
+                xx=x+(i//5)*(cw+gap); y=yy(225+(i%5)*43); bh=max(17,int(32*sy)); tw=max(70,int(cw*.32)); bw=cw-tw-4
+                dropdown(pygame.Rect(xx,y,bw,bh),f'{i+1:02d}  '+CHAMA_LABELS[c],'command',i,tuple(CHAMA_LABELS.items()),c)
+                if c==9:
+                    label=(self.chama_entry.text or '1–3600')+' |' if editing and editing[0]==i else f'{n} frames'
+                    button(pygame.Rect(xx+bw+4,y,tw,bh),label,('chama_wait',i),bool(editing and editing[0]==i),can)
+                elif c==8:
+                    dropdown(pygame.Rect(xx+bw+4,y,tw,bh),f'Setting {n}','approach',i,((30,'Setting 30'),(60,'Setting 60')),n)
+                else:button(pygame.Rect(xx+bw+4,y,tw,bh),'Normal timing',None,False,False)
+            try:
+                chama_block(tuple(self.chama_draft)); hint='Choose a move, then Apply pattern.'
+            except Exception:
+                hint='Put Go to opponent before each attack (1–5 attacks).'
+            if editing:hint='Type frames (1–3600), then press Enter.'
+            text(hint,450,(163,187,211),small)
+            text(friendly_status(v['chama_status'],v['chama_training'],v['chama_locked']),475,(163,211,228),small)
+        elif soki:
             slot=soki['slot'];n=soki['souls'];jobs=soki['jobs'];trans=soki['transformed']
             can=fresh and trans and not v['soki_locked'];can_orb=fresh and not v['orb_locked']
             text(f'Soki | {slot} | '+('Onimusha active' if trans else 'Normal form — transform naturally'),83,f=title)
@@ -242,6 +314,8 @@ class MechanicsPanel:
             color=(244,188,104)
         elif not fresh:
             msg=v['read_status'] or v['status']; color=(244,188,104)
+        elif chama:
+            msg='Closing keeps your settings active.';color=(163,187,211)
         elif soki:
             msg='Soul holds restore at idle; meter floor is not a native drain patch. Orb bias is shared.';color=(163,187,211)
         elif roll:
@@ -251,19 +325,63 @@ class MechanicsPanel:
         else:
             msg=v['status']+' | Reload choices are shared between PTX fighters.';color=(163,187,211)
         text(self.notice or msg,507,color,small)
-        text('Closing this panel keeps enabled controls running. * = active fighter.',528,(163,187,211),small)
-        row(549,[('Restore natural / stop all',('restore',),False,bool(self.host.controller)),('Back to HUD',('close',),False,True)])
+        if not chama:text('Closing this panel keeps enabled controls running. * = active fighter.',528,(163,187,211),small)
+        row(549,[('Reset all tools' if chama else 'Restore natural / stop all',('restore',),False,bool(self.host.controller)),('Back to HUD',('close',),False,True)])
+        # Paint the dropdown last, so it sits over the surrounding controls.
+        ctx=self._chama_context() if chama else None
+        key=self.chama_menu.key
+        if key and (not self.chama_menu.valid(ctx) or key not in self.chama_anchors):self.chama_menu.close()
+        if self.chama_menu.key:
+            rect,options,selected=self.chama_anchors[self.chama_menu.key]
+            bounds=(panel.left+6,panel.top+6,panel.right-6,panel.bottom-6)
+            for value,label,coords in self.chama_menu.layout(tuple(rect),options,bounds):
+                r=pygame.Rect(*coords); hover=r.collidepoint(pygame.mouse.get_pos())
+                pygame.draw.rect(screen,(35,68,94) if hover or value==selected else (19,34,50),r)
+                pygame.draw.rect(screen,(68,94,117),r,1)
+                surface=font.render(label,True,(234,244,252)); screen.blit(surface,(r.x+9,r.centery-surface.get_height()//2))
+                self.chama_menu_rows.append((r,value))
 
     def click(self,pos):
-        if not self.host.visible: return False
+        if not self.host.visible:
+            self.chama_menu.close();return False
         if pos is None: return True
+        if self.chama_menu.key:
+            key=self.chama_menu.key
+            ctx=self._chama_context()
+            choice=next((v for r,v in self.chama_menu_rows if r.collidepoint(pos)),None)
+            if choice is not None and self.chama_menu.valid(ctx):
+                try:
+                    i=key[1]
+                    self.chama_draft[i]=self.chama_menu.select(self.chama_draft[i],choice)
+                    self.notice=''
+                except Exception as e:self.notice=str(e)
+            self.chama_menu.close()
+            return True  # Outside clicks dismiss only; never click through to Apply/Reset.
+
         for rect,cmd in self.buttons:
             if not rect.collidepoint(pos): continue
             try:
                 if cmd[0] not in ('custom','custom_apply'): self.ammo_entry.cancel()
                 if cmd[0] not in ('heal_custom','heal_apply'): self.heal_entry.cancel()
                 if cmd[0] not in ('orb_custom','orb_set'):self.orb_entry.cancel()
-                if cmd[0]=='orb_custom':
+                if cmd[0] not in ('chama_wait','chama_apply'):self.chama_entry.cancel()
+                if cmd[0]=='chama_native':
+                    self.host.command('chama',cmd[1]);self.chama_entry.cancel()
+                    self.chama_draft=list(native_schedule(cmd[1] if cmd[1]>=0 else 0))
+                elif cmd[0]=='chama_preset':
+                    self.chama_draft=list(preset_schedule(cmd[1]))
+                elif cmd[0]=='chama_dropdown':
+                    ctx=self._chama_context()
+                    if ctx is None:raise ValueError('Enter Training with Yatterman-2.')
+                    self.chama_menu.open((cmd[1],cmd[2]),ctx)
+                elif cmd[0]=='chama_wait':
+                    ctx=self._chama_context()
+                    if ctx is None:raise ValueError('Waiting for live Yatterman-2 in Training')
+                    if self.chama_entry.context!=(cmd[1],ctx):self.chama_entry.start((cmd[1],ctx),self._pressed_keys())
+                elif cmd[0]=='chama_apply':
+                    if self.chama_entry.context:self._chama_submit()
+                    self.host.command('chama',tuple(self.chama_draft))
+                elif cmd[0]=='orb_custom':
                     ctx=self._orb_context(cmd[1])
                     if ctx is None:raise ValueError('Waiting for Soki')
                     if self.orb_entry.context!=ctx:self.orb_entry.start(ctx,self._pressed_keys())
@@ -283,7 +401,7 @@ class MechanicsPanel:
                 elif cmd[0]=='custom_apply':
                     if not self.ammo_entry.context or self.ammo_entry.context[0]!=cmd[1]:raise ValueError('Select Custom first')
                     self._submit_ammo()
-                elif cmd[0]=='close': self.host.visible=False
+                elif cmd[0]=='close': self.chama_menu.close();self.host.visible=False
                 elif cmd[0]=='follow':self.follow_active=not self.follow_active
                 elif cmd[0]=='select':
                     self.selected=cmd[1]; self.follow_active=False

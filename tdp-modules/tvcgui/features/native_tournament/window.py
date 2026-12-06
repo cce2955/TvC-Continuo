@@ -506,6 +506,7 @@ def build_score_panel(parent):
         def change_visibility(event,i=i,var=var):
             opts=c.snapshot()[0]['name_options']; opts[i]['visibility']=next(k for k,v in visibility_labels.items() if v==var.get()); c.configure({'name_options':opts})
         cb.bind('<<ComboboxSelected>>',change_visibility)
+    e._button(panel,'Swap P1 / P2',lambda:sync_names(c.swap_names())).pack(pady=(0,5))
     display_row=tk.Frame(panel,bg=e._PANEL); display_row.pack(fill='x',pady=(0,5))
     e._label(display_row,'Separate set score:').pack(side='left',padx=(0,6))
     score_modes={'named':'Names + score (custom template)','numeric':'Score only (0 - 0)','hidden':'Hidden'}

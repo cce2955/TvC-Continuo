@@ -11,7 +11,7 @@ ROOT=0x803C9FCC
 DIRECTOR=0x803EFB4C
 MODE=0x803EB7DC
 SLOTS=('P1-C1','P2-C1','P1-C2','P2-C2')
-NAMES={11:'Gold Lightan',22:'PTX-40A',12:'Ryu',4:'Polimar',20:'Saki',18:'Volnutt',19:'Roll',21:'Soki',29:'Zero'}
+NAMES={11:'Gold Lightan',22:'PTX-40A',12:'Ryu',4:'Polimar',20:'Saki',18:'Volnutt',19:'Roll',21:'Soki',28:'Yatterman-2',29:'Zero'}
 class Reject(Exception): pass
 
 def u(b,o=0):return struct.unpack_from('>I',b,o)[0]
@@ -47,7 +47,7 @@ def sample(read, require_training=True, include_standard=False):
         def field(o):return u(r,o-0x4480)
         a=dict(slot=slot,base=f'0x{p:08X}',character_id=cid,name=NAMES.get(cid,str(cid)),hp=u(head,0x28),hp_max=hpmax,last_damage=u(head,0x40),meter=u(head,0x4c),action=u(act,0x10),action_frame_raw=u(act),queued_action=u(act,0x34),combo_count=u(tim,4),blockstun=u(tim,0x44),hitstun=u(tim,0x50),timer_1218=s(tim,0x58),timer_1228=s(tim,0x68),freeze_211c=s(freeze),freeze_2120=s(freeze,4),flags_0058=u(head,0x58),flags_0060=u(head,0x60),flags_0064=u(head,0x64),reaction=field(0x4480),reaction_timer=s(r,4),reaction_secondary_timer=s(r,8),point_flag=field(0x44a0),baroque_active=field(0x44bc),baroque_spent=field(0x454c))
         a['reaction_class']=classify(a['reaction'])
-        if cid in (22,11,18,19,21,29):
+        if cid in (22,11,18,19,21,28,29):
             a['resource_raw']={f'{o:04X}':field(o) for o in range(0x45fc,0x4664,4)}
         if cid in (4,20) and include_standard:
             a['mechanic_value']=field(0x4608 if cid==4 else 0x460c)
@@ -57,7 +57,7 @@ def sample(read, require_training=True, include_standard=False):
             f=field(0x45fc)
             a['ptx']={'bank_a_flag':f&15,'bank_b_flag':(f>>4)&15,'ammo_a':field(0x4618),'ammo_b':field(0x461c),'state_a':field(0x4600),'state_b':field(0x4604),'flags_raw':f}
         actors.append(a)
-    if not actors or not any(a['character_id'] in ((4,11,19,20,21,22) if include_standard else (11,22)) for a in actors):raise Reject('no supported fighter present' if include_standard else 'no validated giant present')
+    if not actors or not any(a['character_id'] in ((4,11,19,20,21,22,28) if include_standard else (11,22)) for a in actors):raise Reject('no supported fighter present' if include_standard else 'no validated giant present')
     if get(ROOT,28)!=roots or word(DIRECTOR)!=d or word(MODE)!=mode or get(d+12,4)!=db[12:16] or (require_training and get(d+0x38,4)!=db[0x38:0x3c]) or get(0x80000000,6)!=b'STKE08':raise Reject('battle changed during sample')
     return {'host_monotonic_ns':time.monotonic_ns(),'timestamp_utc':dt.datetime.now(dt.timezone.utc).isoformat(),'director':f'0x{d:08X}','mode':mode,'actors':actors}
 

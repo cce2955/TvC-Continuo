@@ -36,6 +36,9 @@ STAGE_GLOBAL_CURSOR = 0x809BCEE0
 # has type 8, and the native battle object is absent. Unlike the former
 # idle=>menu fallback, this must be read from Wii RAM.
 MENU_OBJECT_TYPE = 8
+# Shared runtime state_engine.Reader CONFIG; mode 2 is its Versus candidate.
+MATCH_MODE_ADDR = 0x803EB7DC
+VERSUS_MATCH_MODE = 2
 NATIVE_BATTLE_PTR = 0x803EFB4C  # Kuro's TvcMusicTools.cpp / TvcCharacterSelect.cpp
 VALID_EXT = {".ogg", ".mp3", ".wav"}
 PLAYLIST_CACHE_SECONDS = 1.0
@@ -332,6 +335,7 @@ def _read_environment(io: Any) -> dict:
         'both_points_idle': both_points_idle,
         'both_points_live': both_points_live,
         'native_phase': battle_phase,
+        'match_mode': u32(MATCH_MODE_ADDR) if battle_phase in (0, 1, 2, 3, 4) else None,
         'director_pointer': battle_ptr,
         'menu_root_pointer': root,
         'stage_object': bool(stage_menu),
@@ -458,6 +462,10 @@ class MusicController:
         self._fighter_order = "sequential"
         self._stage_end_mode = "match"
         self._fighter_end_mode = "match"
+        self._rematch_music = 'battle'  # persistent: battle or winner
+        self._rematch_mode_epoch = None
+        self._rematch_stage = None  # (match serial, verified stage)
+        self._rematch_playlist = None  # (match serial, owner, tracks, last playing track)
         self._fighter_switch = "tag"  # 'match' locks first point until battle ends
         self._tag_scope = 'both'  # selected side or both teams
         self._low_health_enabled = False
@@ -740,6 +748,9 @@ class MusicController:
                 self._stage_end_mode = 'match'
             if self._fighter_end_mode not in ('match', 'playlist'):
                 self._fighter_end_mode = 'match'
+            self._rematch_music = d.get('rematch_music', 'battle')
+            if self._rematch_music not in ('battle', 'winner'):
+                self._rematch_music = 'battle'
             self._fighter_switch = d.get('fighter_switch', 'tag')
             if self._fighter_switch not in ('match', 'tag'):
                 self._fighter_switch = 'tag'
@@ -808,7 +819,7 @@ class MusicController:
                   fighter_switch=None, tag_scope=None,
                   low_health_enabled=None, low_health_threshold=None,
                   ignored_point_actions=None, fighter_change_cooldown=None,
-                  resource=None):
+                  resource=None, rematch_music=None):
         with self._lock:
             former = (self._mode, self._output, self._slot, self._stage_override, self._char_override,
                       self._source, self._fighter_switch, self._resource_override)
@@ -833,6 +844,14 @@ class MusicController:
                 self._stage_end_mode = stage_end_mode
             if fighter_end_mode in ('match', 'playlist'):
                 self._fighter_end_mode = fighter_end_mode
+            if rematch_music in ('battle', 'winner') and rematch_music != self._rematch_music:
+                self._rematch_music = rematch_music
+                if (self._hold_rematch_theme(self._observed) and self._rematch_playlist
+                        and self._current_owner == 'winner'):
+                    # Return to the last battle song (from its configured start).
+                    self._interrupted_track = (self._rematch_playlist[1], self._rematch_playlist[3])
+                self._last_audio = float('-inf')
+                self._audio_wakeup.set()
             if former_orders != (self._stage_order, self._fighter_order):
                 self._random_remaining.clear()
                 self._random_population.clear()
@@ -888,6 +907,7 @@ class MusicController:
             'stage_order': self._stage_order, 'fighter_order': self._fighter_order,
             'stage_end_mode': self._stage_end_mode,
             'fighter_end_mode': self._fighter_end_mode,
+            'rematch_music': self._rematch_music,
             'fighter_switch': self._fighter_switch, 'volume': self._volume,
             'tag_scope': self._tag_scope,
             'low_health_enabled': self._low_health_enabled,
@@ -1327,12 +1347,30 @@ class MusicController:
                                      old_slots.get(team, self._opening_team_slots.get(team)),
                                      valid[team])
 
-    def _begin_fade(self) -> None:
-        """Start a nonblocking local fade; no mutation to emulated TvC state."""
+    def _begin_fade(self, reason: str = 'context_switch') -> None:
+        """Start a nonblocking local fade, without restarting an existing one."""
         if self._current_file and self._fade_started is None:
-            self._research_operation('fade_start', track=self._current_file)
+            self._research_operation('fade_start', track=self._current_file, reason=reason)
             self._fade_started = self.clock()
-            self._fade_level = self._volume
+            # Respect ducking and any in-progress host fade-in. Never raise
+            # gain at the start of a transition.
+            self._fade_level = self._live_music_volume()
+            try:
+                self._fade_level = min(self._fade_level, self._audio().music.get_volume())
+            except Exception:
+                pass
+            self._audio_wakeup.set()
+
+    def _fade_before_switch(self, now: float, reason: str) -> bool:
+        """Keep the old verified local song until its fade ends.
+
+        Destination is deliberately not queued: tick resolves the latest
+        verified scene/owner after the fade, even during rapid tags.
+        """
+        if not self._current_file:
+            return False
+        self._begin_fade(reason)
+        return self._service_fade(now)
 
     def _service_fade(self, now: float) -> bool:
         """Advance fading volume. Return True while the old track is active."""
@@ -1340,12 +1378,16 @@ class MusicController:
             return False
         fraction = min(1., max(0., (now - self._fade_started) / FADE_OUT_SECONDS))
         if fraction >= 1.:
+            try:
+                self._audio().music.set_volume(0.0)
+            except Exception:
+                pass
             self._stop_audio(reason='fade_complete')
             self._current_owner = None
             self._fade_started = None
             return False
         try:
-            self._audio().music.set_volume(max(0., self._fade_level * (1. - fraction)))
+            self._audio().music.set_volume(max(0., min(self._fade_level, self._live_music_volume()) * (1. - fraction)))
         except Exception:
             pass
         return True
@@ -1414,6 +1456,64 @@ class MusicController:
             special = self._songs(special_dirs)
         return (special_owner, special) if special else (owner, tracks)
 
+    def _remember_rematch_mode(self, observed: dict) -> None:
+        """Retain only a battle-owned mode across the result screen's teardown."""
+        scene = observed.get('scene')
+        ev = observed.get('evidence') or {}
+        if scene in ('menu', 'character_select', 'stage_select'):
+            self._rematch_mode_epoch = None
+            self._rematch_stage = None
+            self._rematch_playlist = None
+        elif scene in ('loading', 'battle') and ev.get('native_phase') in (0, 1, 2, 3, 4):
+            mode = ev.get('match_mode')
+            if mode is not None:
+                self._rematch_mode_epoch = (self._match_serial, mode)
+                if mode != VERSUS_MATCH_MODE:
+                    self._rematch_stage = None
+                    self._rematch_playlist = None
+            if (self._rematch_mode_epoch == (self._match_serial, VERSUS_MATCH_MODE)
+                    and observed.get('stage') is not None):
+                self._rematch_stage = (self._match_serial, observed['stage'])
+
+    def _versus_rematch(self, observed: dict) -> bool:
+        return (self._mode == 'auto' and self._resource_override is None
+                and self._output == 'custom'
+                and self._rematch_mode_epoch == (self._match_serial, VERSUS_MATCH_MODE)
+                and (observed.get('scene') == 'winner' or
+                     (observed.get('scene') == 'battle' and
+                      (observed.get('evidence') or {}).get('native_phase') in WINNER_PHASES)))
+
+    def _empty_versus_results(self, observed: dict) -> bool:
+        # Do not cut a fighter theme during the KO pose. Apply this fallback
+        # when the actual winner playlist would have taken ownership.
+        return (self._versus_rematch(observed) and observed.get('scene') == 'winner'
+                and self._rematch_music == 'winner'
+                and not self._songs(self._ssd_candidate_dirs(AUTO_SCENES['winner'], 'winner')))
+
+    def _hold_rematch_theme(self, observed: dict) -> bool:
+        return self._versus_rematch(observed) and (
+            self._rematch_music == 'battle' or self._empty_versus_results(observed))
+
+    def _rematch_stage_context(self) -> tuple[str, list[Path]]:
+        saved = self._rematch_stage
+        if saved is None or saved[0] != self._match_serial:
+            return 'rematch', []
+        return self._battle_stage_music({'stage': saved[1], 'fighters': {}})
+
+    def _remember_rematch_playlist(self, owner: str, tracks: list[Path]) -> None:
+        if (self._mode != 'auto' or self._resource_override is not None
+                or self._output != 'custom'
+                or self._rematch_mode_epoch != (self._match_serial, VERSUS_MATCH_MODE)):
+            return
+        if not owner.startswith(('stages/', 'characters/', 'low_health/')):
+            return
+        if (self._observed.get('scene') not in ('battle', 'loading')
+                and not (self._rematch_music == 'battle' and self._hold_rematch_theme(self._observed))):
+            return
+        if (self._played_match_serial == self._match_serial and
+                self._current_owner == owner and self._current_file and Path(self._current_file) in tracks):
+            self._rematch_playlist = (self._match_serial, owner, tuple(tracks), self._current_file)
+
     def _context(self, observed: dict) -> tuple[str, list[Path]]:
         # Explicit manual selection is useful for Wi-Fi, endings, Yami forms,
         # and other screens whose live state is not yet verified. Do not
@@ -1421,6 +1521,18 @@ class MusicController:
         if self._resource_override in BY_KEY:
             key = self._resource_override
             return f'ssd/{key}', self._songs(self._ssd_candidate_dirs(key))
+        if self._hold_rematch_theme(observed):
+            # Winner mode with an empty results folder prefers the verified
+            # stage, even if the battle used a fighter theme. If unavailable,
+            # retain a known battle playlist rather than guessing a stage.
+            if self._empty_versus_results(observed):
+                stage_owner, stage_tracks = self._rematch_stage_context()
+                if stage_tracks:
+                    return stage_owner, stage_tracks
+            saved = self._rematch_playlist
+            if saved and saved[0] == self._match_serial:
+                return saved[1], list(saved[2])
+            return self._rematch_stage_context()
         mode = self._mode if self._mode != 'auto' else observed.get('scene', 'unknown')
         if mode in ('loading', 'battle'):
             # The prematch entry begins the Follow fighter's music. No point
@@ -1948,6 +2060,7 @@ class MusicController:
             sc = r.get('scene')
             return ('battle', r.get('stage')) if sc in ('loading','battle') else (sc, None)
         changed = new_match or context(previous) != context(accepted)
+        self._remember_rematch_mode(accepted)
         self._observed = accepted
         self._has_initial_observation = True
         if changed:
@@ -2264,6 +2377,7 @@ class MusicController:
                 stage=accepted['stage'], phase=phase, director_pointer=ev.get('director_pointer'),
                 menu_root_type=ev.get('stage_root_type'), select_state=ev.get('select_scene_state'),
                 character_ui_state=ev.get('character_ui_state'), stage_cursor=ev.get('stage_cursor'))
+        self._remember_rematch_mode(accepted)
         self._observed = accepted
         if accepted.get('scene') == 'loading' and self._pending_match_boundary:
             upcoming_serial = self._match_serial + 1
@@ -2501,6 +2615,7 @@ class MusicController:
                 'fighter_count': evidence.get('fighter_count'),
                 'meters': dict(evidence.get('meters') or {}),
                 'rematch_reset_signature': evidence.get('rematch_reset_signature'),
+                'match_mode': evidence.get('match_mode'),
                 'both_points_live': evidence.get('both_points_live'),
                 'points': dict(reading.get('points') or {}),
             })
@@ -2578,6 +2693,9 @@ class MusicController:
             self._last_match_boundary_reason = None
             self._winner_unload_reads = 0
             self._winner_music_ready = False
+            self._rematch_mode_epoch = None
+            self._rematch_stage = None
+            self._rematch_playlist = None
             self._end_phase_reads = 0
             self._last_native_phase = None
             self._restart_loading_reads = 0
@@ -2655,6 +2773,9 @@ class MusicController:
             self._last_match_boundary_reason = None
             self._winner_unload_reads = 0
             self._winner_music_ready = False
+            self._rematch_mode_epoch = None
+            self._rematch_stage = None
+            self._rematch_playlist = None
             self._end_phase_reads = 0
             self._last_native_phase = None
             self._restart_loading_reads = 0
@@ -2736,10 +2857,13 @@ class MusicController:
             if not self.enabled or not self._native_zero_confirmed:
                 self._message = "Enable custom music and verify the AX music gate first."
                 return
-            self._current_file = None
-            self._stop_audio()
-            self._current_owner = None
-            self._last_audio = 0.0
+            self._interrupted_track = None
+            self._select_return_track = None
+            if self._current_file:
+                self._begin_fade('skip')
+            else:
+                self._current_owner = None
+            self._last_audio = float('-inf')
             self._audio_wakeup.set()
 
     @_perf_monitor.span('audio.tick')
@@ -2755,12 +2879,20 @@ class MusicController:
             urgent = self._requested_mute and now < self._mute_urgent_until
             active_match = self._requested_mute and self._match_latched
             interval = (TRANSITION_AUDIO_INTERVAL if urgent else
-                        AX_MATCH_VERIFY_INTERVAL if active_match else AUDIO_INTERVAL)
+                        AX_MATCH_VERIFY_INTERVAL if active_match else
+                        TRANSITION_AUDIO_INTERVAL if self._fade_started is not None else AUDIO_INTERVAL)
             if now - self._last_audio < interval:
                 return
             self._last_audio = now
             if not self.enabled:
                 return
+            # Verify owned AX routes even while returning early for a fade.
+            # If routing is lost, the existing fail-safe stops host playback.
+            if self._fade_started is not None:
+                if self._requested_mute or self._runtime_prearm_active():
+                    self._maintain_bgm()
+                if self._service_fade(now):
+                    return
 
             if self._mode == 'auto' and self._match_latched and self._menu_exit_pending:
                 # A menu return is visible, but the old match ID stays latched
@@ -2769,7 +2901,8 @@ class MusicController:
                 if self._current_file and self._current_owner and (
                         self._current_owner.startswith(('stages/', 'characters/', 'low_health/'))):
                     self._interrupted_track = (self._current_owner, self._current_file)
-                    self._stop_audio(reason='menu_return_pending')
+                    if self._fade_before_switch(now, 'menu_return_pending'):
+                        return
                     self._current_owner = None
                 if self._output == 'custom' and self._current_file is None:
                     self._requested_mute = False
@@ -2808,9 +2941,10 @@ class MusicController:
                 # during loading. Wait for the phase-4 observation instead of
                 # starting an incorrect playlist and immediately changing it.
                 if self._current_file:
-                    self._stop_audio(reason='yami_form_pending')
-                    self._current_owner = None
                     self._interrupted_track = None
+                    if self._fade_before_switch(now, 'yami_form_pending'):
+                        return
+                    self._current_owner = None
                 # Let the game play its transition cue while the next form loads.
                 self._requested_mute = False
                 self._choose_native_fallback(True)
@@ -2818,6 +2952,8 @@ class MusicController:
                 self._message = 'Waiting for the next Yami battle before choosing its music.'
                 return
             owner, tracks = self._context(self._observed)
+            hold_rematch = self._hold_rematch_theme(self._observed)
+            self._remember_rematch_playlist(owner, tracks)
             failed_playlist = False
             if tracks and self._failed_playlist is not None:
                 fingerprint = (owner, self._playlist_fingerprint(tracks))
@@ -2827,18 +2963,24 @@ class MusicController:
                     tracks = []  # keep native BGM until a file changes or retry is due
                 else:
                     self._failed_playlist = None
-            # No scene-based fade: post-KO phases / menus often share stale
-            # data. Only an owner change, real tag, or new match can fade.
-            # Native is the fallback whenever this actual scene/character
-            # has no custom track. No song + no other fallback = native NOW.
+            # Fade only after the verified context resolves. If the new
+            # context has no custom track, finish the local fade before
+            # restoring native BGM to avoid two soundtracks overlapping.
             want_custom = self._output == 'custom' and bool(tracks)
+            if not want_custom and self._fade_before_switch(now, 'native_or_silent_context'):
+                return
+            if (not want_custom and not hold_rematch and
+                    self._observed.get('scene') in ('battle', 'loading') and
+                    (self._observed.get('evidence') or {}).get('native_phase') in (0, 1, 2, 3, 4)):
+                self._rematch_playlist = None
             self._set_context_mute(want_custom)
             boundary_cut = bool(getattr(self, '_runtime_music_cut', False))
-            if boundary_cut and (owner != self._current_owner or self._match_playlist_advance_pending):
-                if self._current_file:
-                    self._stop_audio(reason='runtime_context_boundary')
-                self._current_owner = None
+            if boundary_cut and (owner != self._current_owner or
+                                 (self._match_playlist_advance_pending and not hold_rematch)):
                 self._interrupted_track = None
+                if self._fade_before_switch(now, 'runtime_context_boundary'):
+                    return
+                self._current_owner = None
             elif boundary_cut and self._current_file:
                 self._runtime_music_cut = False  # same borrowed playlist, same context
                 boundary_cut = False
@@ -2850,10 +2992,9 @@ class MusicController:
                                self._observed.get('stage') is not None and
                                self._current_owner in ('character_select', 'stage_select'))
             if want_custom and (stage_to_character or select_to_match):
-                # Both cues identify a new music context. Cut the old select
-                # song before loading it instead of adding a 300 ms fade.
-                self._stop_audio(reason='character_ui_active' if stage_to_character
-                                 else 'match_stage_verified')
+                if self._fade_before_switch(now, 'character_ui_active' if stage_to_character
+                                            else 'match_stage_verified'):
+                    return
                 self._current_owner = None
             if self._output == 'no_bgm':
                 if self._current_file:
@@ -2880,33 +3021,30 @@ class MusicController:
                         runtime.record('MUSIC_GATE_WAIT', owner=owner, reason=self._mute_status)
                 return
 
-            event_changed = (owner.startswith(('characters/', 'low_health/characters/')) and
+            event_changed = (not hold_rematch and owner.startswith(('characters/', 'low_health/characters/')) and
                              self._source == 'fighter' and self._fighter_switch == 'tag'
                              and self._played_event_serial != self._tag_event_serial)
             tag_owner_changed = (
-                self._observed.get('scene') == 'battle' and
+                not hold_rematch and self._observed.get('scene') == 'battle' and
                 self._source == 'fighter' and self._fighter_switch == 'tag' and
                 self._played_event_serial != self._tag_event_serial and
                 (owner != self._current_owner or event_changed))
             prematch = (self._mode in ('auto', 'battle') and self._observed.get('scene') == 'loading'
                         and self._pending_match_boundary)
             playlist_serial = self._match_serial + int(prematch)
-            match_changed = (
+            match_changed = not hold_rematch and (
                 self._match_playlist_advance_pending
                 or (self._played_match_serial < playlist_serial
                     and self._current_file is not None)
             )
             if match_changed:
-                # Restart/Retry has already crossed the new-match boundary.
-                # The normal 300 ms fade would carry the old song into the
-                # intro pose, so cut it before loading the next track.
-                self._stop_audio(reason='new_match')
-                self._current_owner = None
                 self._interrupted_track = None
+                if self._fade_before_switch(now, 'new_match'):
+                    return
+                self._current_owner = None
             elif tag_owner_changed and self._current_file:
-                # The point fighter is verified. Switch on this audio wakeup;
-                # a 300 ms fade makes tags sound late even with fast sampling.
-                self._stop_audio(reason='tag')
+                if self._fade_before_switch(now, 'tag'):
+                    return
                 self._current_owner = None
             changed = (owner != self._current_owner or match_changed or
                        (event_changed and self._current_file is not None))
@@ -2988,6 +3126,7 @@ class MusicController:
                     # to that match. Do not advance it again at FIGHT.
                     self._played_match_serial = playlist_serial
                     self._match_playlist_advance_pending = False
+                    self._remember_rematch_playlist(owner, tracks)
                     if boundary_cut:
                         self._runtime_music_cut = False
                         from tvcgui.runtime import state_service as runtime
@@ -3082,6 +3221,7 @@ class MusicController:
                 "fighter_order": self._fighter_order,
                 "stage_end_mode": self._stage_end_mode,
                 "fighter_end_mode": self._fighter_end_mode,
+                "rematch_music": self._rematch_music,
                 "fighter_switch": self._fighter_switch,
                 "tag_scope": self._tag_scope,
                 "low_health_enabled": self._low_health_enabled,
