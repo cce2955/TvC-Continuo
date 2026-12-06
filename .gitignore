@@ -157,3 +157,4 @@ venv/
 
 # Local recovery archive from repository cleanup
 /.cleanup-recovery/
+/tdp-modules/tvcgui/local_index/engine.sqlite
