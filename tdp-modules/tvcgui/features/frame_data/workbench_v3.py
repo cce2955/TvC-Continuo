@@ -2,10 +2,11 @@
 
 This module intentionally keeps the normal interaction path cache-only:
 - no live polling
-- no background probe workers
+- no automatic background probe workers
 - no eager native/raw rendering
 - only one page of table rows exists in Tk at a time
 
+Explicit projectile discovery uses a bounded one-shot worker only when requested.
 All cached move fields remain reachable from the inspector. Expensive raw
 containers are only materialized after an explicit user action.
 """
@@ -18,6 +19,7 @@ import json
 import math
 import struct
 import os
+import threading
 from datetime import datetime
 import tkinter as tk
 from tkinter import ttk, messagebox, simpledialog, filedialog
@@ -32,6 +34,9 @@ from .binding import binding_from_row
 from . import utils as U
 from . import tree as fd_tree
 from . import projectile_integration as FPI
+from . import native_projectiles as NP
+from . import projectile_engine as PE
+from . import glossary as FDGlossary
 from . import super_integration as FSI
 from .patterns import (
     find_speed_mod_addr,
@@ -49,6 +54,7 @@ from .widgets import ask_integer_with_help, get_field_help, apply_titlebar_icon,
 from .timing_observations import apply_observations_to_scan_data
 from . import patch_runtime as FDPatchRuntime
 from .frame_map import build_map, export_map
+from .focused_view import FocusedOverview, FULL_CORE, PROTECTION, atlas_markers, marker_text, protection_rows
 
 try:
     from tvcgui.tools.scanners.bone_scanner import BoneScanner, scale_matrix_basis
@@ -124,7 +130,7 @@ _TABLE_VIEW_GROUPS = {
         "stretch_time", "hit_spark", "hits", "startup", "active",
     ),
     "projectile": tuple(dict.fromkeys((
-        "move", "damage", "kb_x", "air_kb", "proj_emit_count",
+        "move", "damage", "source", "proj_engine_route", "proj_speed", "proj_engine_contact_limit", "proj_engine_interval", "proj_engine_hitstun", "proj_engine_blockstun", "proj_engine_clash_class", "proj_raw_flags_a", "proj_raw_flags_b", "proj_accel", "proj_min_speed", "proj_max_speed", "proj_timer_init", "proj_radius", "proj_life", "proj_native_actions", "proj_native_owner", "source", "proj_native_secondary", "proj_native_refs", "kb_x", "air_kb", "proj_emit_count",
         *FPI.PROJECTILE_COLUMNS, "abs",
     ))),
     "super": tuple(dict.fromkeys((
@@ -138,7 +144,10 @@ _TABLE_VIEW_GROUPS = {
     ),
 }
 
+_TABLE_VIEW_GROUPS["full"] = tuple(dict.fromkeys(FULL_CORE + tuple(c for group in _TABLE_VIEW_GROUPS.values() for c in group)))
+
 _VIEW_LABELS = {
+    "full": "All fields",
     "core": "Frame data",
     "defense": "Defense",
     "cancel": "Cancels",
@@ -174,6 +183,10 @@ _LOGICAL_COLUMNS = tuple(dict.fromkeys(
 
 _COLUMN_WIDTH = {
     "move": 250,
+    "proj_native_actions": 210,
+    "proj_native_owner": 100,
+    "atlas_countdown": 190,
+    "animation_total_frames": 100,
     "hits": 70,
     "damage": 88,
     "meter": 75,
@@ -305,24 +318,45 @@ def _fmt_adv(v) -> str:
         return str(v)
 
 
+def _merge_profile_projectiles(moves, hits):
+    """Materialize optional profile records without replacing existing editable rows."""
+    rows = list(moves or ())
+
+    def identity(hit):
+        return (hit.get("addr"), hit.get("fmt"), hit.get("move"), hit.get("key"))
+
+    seen = {identity(mv.get("_proj_hit") or {}) for mv in rows if FPI.is_projectile_row(mv)}
+    valid = [hit for hit in (hits or ()) if isinstance(hit, dict) and isinstance(hit.get("addr"), int) and hit["addr"] > 0]
+    for hit in FPI.with_projectile_emitters(valid):
+        key = identity(hit)
+        if key in seen:
+            continue
+        rows.append(FPI.projectile_row_from_hit(hit, len(rows)))
+        seen.add(key)
+    return rows
+
+
 class LeanFrameDataWindow(FDCellEditorsMixin):
     PAGE_SIZE = 120
 
-    def __init__(self, master, slot_label: str, target_slot: dict):
+    def __init__(self, master, slot_label: str, target_slot: dict, *, roster_root=None, pane_parent=None):
         self.master = master
         self.slot_label = str(slot_label)
         self.target_slot = target_slot or {}
-        self.root = tk.Toplevel(master)
+        self.root = roster_root if roster_root is not None else tk.Toplevel(master)
+        self._pane_parent = pane_parent if pane_parent is not None else self.root
+        self._embedded = roster_root is not None
         cname = str(self.target_slot.get("char_name") or "-")
-        self.root.title(f"Frame Data Editor: {self.slot_label} ({cname})")
-        width = min(1540, self.root.winfo_screenwidth() - 40)
-        height = min(860, self.root.winfo_screenheight() - 90)
-        self.root.geometry(f"{width}x{height}")
-        self.root.minsize(min(width, 900), min(height, 550))
-        try:
-            apply_titlebar_icon(self.root, master)
-        except Exception:
-            pass
+        if not self._embedded:
+            self.root.title(f"Frame Data Editor: {self.slot_label} ({cname})")
+            width = min(1540, self.root.winfo_screenwidth() - 40)
+            height = min(860, self.root.winfo_screenheight() - 90)
+            self.root.geometry(f"{width}x{height}")
+            self.root.minsize(min(width, 900), min(height, 550))
+            try:
+                apply_titlebar_icon(self.root, master)
+            except Exception:
+                pass
         try:
             fd_tree.configure_styles(self.root)
         except Exception:
@@ -331,8 +365,10 @@ class LeanFrameDataWindow(FDCellEditorsMixin):
         # IMPORTANT: references only. No deep copy and no live observation/probe
         # pass in this window.
         self.moves = filter_purged_moves_for_char(self.target_slot, self.target_slot.get("moves", []) or [])
+        self.moves = _merge_profile_projectiles(self.moves, self.target_slot.get("profile_projectile_hits"))
         self._all_moves = list(self.moves)
         self._filtered_moves = list(self.moves)
+        self._projectile_scanning = False
         self._page = 0
         self._item_to_move: dict[str, dict] = {}
         self.move_to_tree_item = self._item_to_move  # compatibility with editors
@@ -349,7 +385,8 @@ class LeanFrameDataWindow(FDCellEditorsMixin):
         self._closing = False
         self._label_overrides = _load_json_dict(_LABEL_OVERRIDE_FILE)
         self._custom_columns = _load_custom_columns()
-        self._current_view_key = "core"
+        self._current_view_key = "full"
+        self._layout = "Focused"
         self._logical_columns = list(_LOGICAL_COLUMNS)
         for _col in self._custom_columns:
             if _col not in self._logical_columns:
@@ -357,7 +394,7 @@ class LeanFrameDataWindow(FDCellEditorsMixin):
 
         self._status_var = tk.StringVar(master=self.root, value="Cache-only editor ready")
         self._search_var = tk.StringVar(master=self.root, value="")
-        self._view_var = tk.StringVar(master=self.root, value=_VIEW_LABELS["core"])
+        self._view_var = tk.StringVar(master=self.root, value=_VIEW_LABELS["full"])
         self._scope_var = tk.StringVar(master=self.root, value="All")
         self._page_var = tk.StringVar(master=self.root, value="")
         self._selection_title_var = tk.StringVar(master=self.root, value="Select a move")
@@ -369,14 +406,17 @@ class LeanFrameDataWindow(FDCellEditorsMixin):
         self._build_ui()
         self._bind_events()
         self._apply_filters(reset_page=True)
-        self.root.protocol("WM_DELETE_WINDOW", self._on_close)
-        raise_and_focus(self.root)
+        if not self._embedded:
+            self.root.protocol("WM_DELETE_WINDOW", self._on_close)
+            raise_and_focus(self.root)
 
     # ------------------------------------------------------------------ UI
 
     def _build_ui(self):
-        outer = ttk.Frame(self.root)
-        outer.pack(fill="both", expand=True)
+        outer = ttk.Frame(self._pane_parent)
+        self._outer = outer
+        if not self._embedded:
+            outer.pack(fill="both", expand=True)
         outer.rowconfigure(2, weight=1)
         outer.columnconfigure(0, weight=1)
 
@@ -386,7 +426,8 @@ class LeanFrameDataWindow(FDCellEditorsMixin):
         ttk.Label(title, text="Frame Data", style="WorkbenchTitle.TLabel").grid(row=0, column=0, sticky="w")
         cname = str(self.target_slot.get("char_name") or "-")
         ttk.Label(title, text=f"{cname}  |  {self.slot_label}", style="WorkbenchSubtitle.TLabel").grid(row=0, column=1, sticky="w", padx=(12, 0))
-        ttk.Label(title, text=f"Cached moves: {len(self._all_moves):,}", style="BadgeGood.TLabel").grid(row=0, column=2, sticky="e")
+        self._cached_count_var = tk.StringVar(master=self.root, value=f"Cached moves: {len(self._all_moves):,}")
+        ttk.Label(title, textvariable=self._cached_count_var, style="BadgeGood.TLabel").grid(row=0, column=2, sticky="e")
 
         bar = ttk.Frame(outer, style="CommandBar.TFrame", padding=(8, 7))
         bar.grid(row=1, column=0, sticky="ew", pady=(1, 1))
@@ -399,7 +440,7 @@ class LeanFrameDataWindow(FDCellEditorsMixin):
 
         ttk.Label(bar, text="Rows", style="CommandLabel.TLabel").grid(row=0, column=3, padx=(0, 5))
         scope = ttk.Combobox(bar, textvariable=self._scope_var, state="readonly", width=13,
-                             values=("All", "Normals", "Specials", "Supers", "Projectiles"))
+                             values=("All", "Normals", "Specials", "Supers", "Projectiles", "Legacy projectiles"))
         scope.grid(row=0, column=4, padx=(0, 10))
         self._scope_combo = scope
 
@@ -409,7 +450,11 @@ class LeanFrameDataWindow(FDCellEditorsMixin):
         tools = ttk.Menubutton(bar, text="Tools")
         tools.grid(row=0, column=8, padx=(0, 6))
         menu = tk.Menu(tools, tearoff=False)
+        menu.add_command(label="Glossary", command=lambda: FDGlossary.open_glossary(self.root))
         menu.add_command(label="Atlas Move Timeline", command=self._open_atlas_evidence)
+        menu.add_command(label="Legacy projectile candidates", command=lambda: self._open_projectile_table(legacy=True))
+        menu.add_command(label="Scan projectile definition words (JSON)", command=self._scan_projectile_words)
+        menu.add_command(label="Rescan native projectiles", command=self._rescan_native_projectiles)
         menu.add_command(label="Copy move address", command=self._copy_selected_address)
         menu.add_command(label="Save legacy semantic patch", command=self._save_patch)
         menu.add_command(label="Refresh display", command=self._refresh_selected_display)
@@ -422,11 +467,18 @@ class LeanFrameDataWindow(FDCellEditorsMixin):
 
         viewbar = ttk.Frame(bar, style="CommandBar.TFrame")
         viewbar.grid(row=1, column=0, columnspan=12, sticky="ew", pady=(7, 0))
-        ttk.Label(viewbar, text="View", style="CommandLabel.TLabel").pack(side="left", padx=(0, 6))
+        self._layout_var = tk.StringVar(master=self.root, value="Focused")
+        for mode in ("Focused", "Full"):
+            ttk.Radiobutton(viewbar, text=mode, value=mode, variable=self._layout_var, command=lambda m=mode: self._switch_layout(m)).pack(side="left", padx=(0, 7))
+        ttk.Label(viewbar, text="Columns", style="CommandLabel.TLabel").pack(side="left", padx=(0, 6))
         view = ttk.Combobox(viewbar, textvariable=self._view_var, values=list(_VIEW_LABELS.values()),
                             state="readonly", width=18)
         view.pack(side="left", padx=(0, 8))
         view.bind("<<ComboboxSelected>>", lambda _e: self._change_view())
+        self._view_combo = view
+        view.configure(state="disabled")
+        ttk.Button(viewbar, text="Projectiles", command=self._open_projectile_table).pack(side="left", padx=(0,5))
+        ttk.Button(viewbar, text="Glossary", command=lambda: FDGlossary.open_glossary(self.root)).pack(side="left", padx=(0,5))
         ttk.Button(viewbar, text="Geometry table", command=self._open_geometry_view).pack(side="left", padx=(0,5))
         ttk.Button(viewbar, text="Edit hitbox position / size", command=self._edit_selected_geometry).pack(side="left", padx=(0,5))
         ttk.Button(viewbar, text="Limb stretch", command=self._edit_selected_reach).pack(side="left", padx=(0,5))
@@ -437,12 +489,14 @@ class LeanFrameDataWindow(FDCellEditorsMixin):
 
         left = ttk.Frame(panes, padding=(5, 4, 3, 4))
         right = ttk.Frame(panes, padding=(3, 4, 5, 4))
-        panes.add(left, weight=3)
-        panes.add(right, weight=2)
+        panes.add(left, weight=1)
+        panes.add(right, weight=3)
+        self._left_pane, self._right_pane = left, right
         self._panes = panes
         def split_on_open(event):
             if event.width > 1:
-                panes.sashpos(0, round(event.width * 0.57))
+                if self._layout == "Focused" and len(panes.panes()) == 2:
+                    panes.sashpos(0, min(350, round(event.width * 0.29)))
                 panes.unbind("<Configure>", split_binding)
         split_binding = panes.bind("<Configure>", split_on_open)
 
@@ -455,14 +509,11 @@ class LeanFrameDataWindow(FDCellEditorsMixin):
         self.tree.grid(row=0, column=0, sticky="nsew")
         y.grid(row=0, column=1, sticky="ns")
         x.grid(row=1, column=0, sticky="ew")
-        self.protection_canvas = tk.Canvas(left, height=126, bg="#0F1724", highlightthickness=0)
-        self.protection_canvas.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(5, 0))
-        self.protection_canvas.bind("<Configure>", lambda _e: self._refresh_protection_timeline(self._selected_move))
         for col in self._logical_columns:
             label = self._field_label(col)
             self.tree.heading(col, text=label)
             self.tree.column(col, width=_COLUMN_WIDTH.get(col, 105), minwidth=55, anchor="w" if col in {"move", "context", "source"} else "center", stretch=False)
-        self._set_table_view("core")
+        self._set_table_view("full")
 
         right.rowconfigure(1, weight=1)
         right.columnconfigure(0, weight=1)
@@ -500,12 +551,18 @@ class LeanFrameDataWindow(FDCellEditorsMixin):
         ttk.Button(map_tab, text="Export map CSV", command=self._export_frame_map).grid(row=3, column=0, sticky="w", pady=(5, 0))
         self._frame_map_rows = []
 
+        overview_tab = ttk.Frame(nb)
+        self._overview_tab = overview_tab
+        nb.insert(0, overview_tab, text="Overview")
+        self._overview = FocusedOverview(overview_tab, self)
+
         # Fields tab
         fields_tab = ttk.Frame(nb)
         fields_tab.rowconfigure(1, weight=1)
         fields_tab.columnconfigure(0, weight=1)
-        nb.insert(0, fields_tab, text="Move properties")
-        nb.select(fields_tab)
+        nb.insert(1, fields_tab, text="Move properties")
+        self._fields_tab = fields_tab
+        nb.select(overview_tab)
         fieldbar = ttk.Frame(fields_tab, padding=(5, 4))
         fieldbar.grid(row=0, column=0, columnspan=2, sticky="ew")
         fieldbar.columnconfigure(1, weight=1)
@@ -631,7 +688,11 @@ class LeanFrameDataWindow(FDCellEditorsMixin):
         self._notebook.bind("<<NotebookTabChanged>>", self._on_inspector_tab_changed)
         self._search_var.trace_add("write", lambda *_: self._debounce_filter())
         self._field_search_var.trace_add("write", lambda *_: self._refresh_fields())
-        self._scope_combo.bind("<<ComboboxSelected>>", lambda _e: self._apply_filters(reset_page=True))
+        self._scope_combo.bind("<<ComboboxSelected>>", self._on_scope_selected)
+        if not self._embedded:
+            self._bind_shortcuts()
+
+    def _bind_shortcuts(self):
         self.root.bind("<Control-z>", lambda _e: self._undo_edit())
         self.root.bind("<Control-f>", lambda _e: self._focus_search())
         self.root.bind("<Escape>", lambda _e: self._clear_search())
@@ -663,10 +724,10 @@ class LeanFrameDataWindow(FDCellEditorsMixin):
     def _scope_accepts(self, mv: dict) -> bool:
         scope = self._scope_var.get()
         if scope == "All":
-            return True
+            return not FPI.is_projectile_row(mv) or bool((mv.get("_proj_hit") or {}).get("atlas_native"))
         try:
-            if scope == "Projectiles":
-                return bool(FPI.is_projectile_row(mv))
+            if scope in ("Projectiles", "Legacy projectiles"):
+                return FPI.is_projectile_row(mv) and bool((mv.get("_proj_hit") or {}).get("atlas_native")) == (scope == "Projectiles")
             if scope == "Supers":
                 return bool(FSI.is_super_row(mv) or str(mv.get("kind") or "").lower() in {"super", "hyper"})
         except Exception:
@@ -683,11 +744,14 @@ class LeanFrameDataWindow(FDCellEditorsMixin):
         parts = [
             mv.get("move_name"), mv.get("pretty_name"), mv.get("action_name"),
             mv.get("kind"), mv.get("family_role"), mv.get("family_link_label"),
-            mv.get("source"), f"0x{int(aid):04x}" if isinstance(aid, int) else "",
+            mv.get("source"), mv.get("proj_native_actions"), f"0x{int(aid):04x}" if isinstance(aid, int) else "",
         ]
         return " ".join(str(x) for x in parts if x is not None).lower()
 
     def _apply_filters(self, reset_page=False):
+        if self._search_after:
+            try: self.root.after_cancel(self._search_after)
+            except Exception: pass
         self._search_after = None
         q = str(self._search_var.get() or "").strip().lower()
         filtered = []
@@ -717,6 +781,158 @@ class LeanFrameDataWindow(FDCellEditorsMixin):
 
     # --------------------------------------------------------------- Main table
 
+    def _on_scope_selected(self, _event=None):
+        scope = self._scope_var.get()
+        if scope in ("Projectiles", "Legacy projectiles"):
+            legacy = scope == "Legacy projectiles"
+            if not self._has_projectile_rows(legacy=legacy):
+                self._scope_var.set("All")
+                self._apply_filters(reset_page=True)
+                self._open_projectile_table(legacy=legacy)
+                return
+        self._set_table_view(self._current_view_key)
+        self._apply_filters(reset_page=True)
+
+    def _has_projectile_rows(self, legacy=False):
+        return any(FPI.is_projectile_row(mv) and bool((mv.get("_proj_hit") or {}).get("atlas_native")) != legacy for mv in self._all_moves)
+
+    def _open_projectile_table(self, legacy=False):
+        if not self._has_projectile_rows(legacy=legacy):
+            self._discover_projectiles(legacy=legacy)
+            return
+        self._scope_var.set("Legacy projectiles" if legacy else "Projectiles")
+        self._search_var.set("")
+        self._current_view_key = "projectile"
+        self._view_var.set(_VIEW_LABELS["projectile"])
+        self._switch_layout("Full", reset_columns=False, render=False)
+        self._apply_filters(reset_page=True)
+        if legacy:
+            self._status_var.set("Legacy candidates: damage/shape guesses, not verified action ownership. Use Projectiles for native references.")
+
+    def _rescan_native_projectiles(self):
+        self._discover_projectiles(legacy=False)
+
+    def _scan_projectile_words(self):
+        """Explicit bounded snapshot; never writes game memory or changes filters."""
+        if self._projectile_scanning:
+            self._status_var.set("Projectile scan already running");return
+        try:
+            base,table=self._bound_actor()
+        except Exception as exc:
+            self._status_var.set(str(exc));return
+        path=filedialog.asksaveasfilename(parent=self.root,title="Export projectile word scan",defaultextension=".json",filetypes=[("JSON","*.json")])
+        if not path:return
+        key=str(self.target_slot.get("char_name") or self.slot_label).upper()
+        self._projectile_scanning=True
+        self._status_var.set("Scanning projectile definitions…")
+        def worker():
+            try:
+                from tvcgui.platform.dolphin import rbytes
+                from tvcgui.tools.scanners.normal_scanner import resolve_chr_tbl_from_live_memory
+                if self._bound_actor()!=(base,table) or resolve_chr_tbl_from_live_memory(base)!=table:
+                    raise ValueError("Fighter table changed")
+                seq,data=NP.read_resource(rbytes,table)
+                result=NP.scan_inventory_words(data,seq,key)
+                extended,remaining,profile=PE.resolve_engine(data,seq,key)
+                result['engine_records']=extended
+                result['engine_unresolved_sites']=remaining
+                result['engine_profile']=profile
+                if self._bound_actor()!=(base,table):raise ValueError("Fighter changed during scan")
+                result['slot']=self.slot_label
+                with open(path,"w",encoding="utf-8") as out:json.dump(result,out,indent=2,allow_nan=False)
+                msg=f"Exported {len(result['definitions'])} referenced definitions (read-only)"
+            except Exception as exc:msg=f"Projectile word scan failed: {exc}"
+            def finish(_root):
+                self._projectile_scanning=False
+                if not self._closing:self._status_var.set(msg)
+            tk_call(finish)
+        threading.Thread(target=worker,daemon=True,name="FD-projectile-word-scan").start()
+
+    def _discover_projectiles(self, legacy=False):
+        """Explicit bounded scan. Native uses two bulk reads, not damage matches."""
+        if self._projectile_scanning:
+            self._status_var.set("Projectile discovery already running…")
+            return
+        key = FPI.projectile_key_for_char(self.target_slot.get("char_name"))
+        if legacy and not key:
+            self._status_var.set("No legacy projectile map for this fighter. Move list unchanged.")
+            return
+        key = key or str(self.target_slot.get("char_name") or "?")
+        try:
+            base, table = self._bound_actor()
+        except Exception as exc:
+            self._status_var.set(f"Projectile discovery unavailable: {exc}")
+            return
+        char_id = binding_from_row(self.target_slot)["char_id"]
+        names = {mv['id']: str(mv.get('pretty_name') or mv.get('move_name') or '')
+                 for mv in self._all_moves if isinstance(mv,dict) and isinstance(mv.get('id'),int)}
+        selection = (self._scope_var.get(), self._search_var.get(), self._layout, self._current_view_key, self._selected_move)
+        self._projectile_scanning = True
+        self._status_var.set("Scanning legacy projectile candidates…" if legacy else "Resolving native projectile definitions from action scripts…")
+
+        def worker():
+            unknown = 0
+            profile = None
+            try:
+                from tvcgui.platform.dolphin import rbytes
+                from tvcgui.tools.scanners.normal_scanner import resolve_chr_tbl_from_live_memory
+                if self._bound_actor() != (base, table) or resolve_chr_tbl_from_live_memory(base) != table:
+                    raise ValueError("Fighter table changed; reopen Frame Data")
+                if legacy:
+                    from tvcgui.features.combat.projectile_scanner import scan_slot_projectile_definitions
+                    hits = scan_slot_projectile_definitions(self.slot_label, key, base, char_id)
+                    hits = [hit for hit in (hits or ()) if isinstance(hit, dict)
+                            and isinstance(hit.get("addr"), int) and table <= hit["addr"] < table + 0x90000
+                            and hit.get("key") == key]
+                else:
+                    seq_base,data = NP.read_resource(rbytes,table)
+                    hits,unresolved_sites,profile = PE.resolve_engine(data,seq_base,key,names,read=rbytes)
+                    unknown = len(unresolved_sites)
+                if self._bound_actor() != (base, table):
+                    raise ValueError("Fighter table changed during scan; reopen Frame Data")
+                err = None
+            except Exception as exc:
+                hits, err = [], str(exc)
+            tk_call(lambda _root: self._finish_projectile_discovery(hits, err, selection, legacy, unknown, profile))
+
+        threading.Thread(target=worker, daemon=True, name="FD-projectile-discovery").start()
+
+    def _finish_projectile_discovery(self, hits, err, selection, legacy=False, unknown=0, profile=None):
+        self._projectile_scanning = False
+        if self._closing:
+            return
+        if err or not hits:
+            self._status_var.set(f"Projectile discovery failed: {err}" if err else
+                                 f"No bounded definition references ({unknown} unresolved command sites). Tools → Legacy projectile candidates for other formats.")
+            return
+        if legacy:
+            self.target_slot["profile_projectile_hits"] = list(hits)
+            self.moves = _merge_profile_projectiles(self.moves, hits)
+        else:
+            # Replace previous native snapshots only after successful discovery.
+            self.moves[:] = [mv for mv in self.moves if not (mv.get('_proj_hit') or {}).get('atlas_native')]
+            # Never group same-damage records or generate synthetic emitters.
+            for hit in hits:
+                row = FPI.projectile_row_from_hit(hit, len(self.moves))
+                row['proj_native_actions'] = ', '.join(f'0x{a:04X}' for a in hit['atlas_action_ids'])
+                row['proj_native_owner'] = self.slot_label + (' (stock)' if hit.get('engine_resource','').startswith('Stock effect') else ' (shared effect)' if hit.get('atlas_catalog_resource')=='effect' else ' (script)')
+                row['proj_native_refs'] = ', '.join(f'SEQ+0x{s:X}' for s in hit['atlas_reference_sites'])
+                row['proj_native_secondary'] = ', '.join(f'SEQ+0x{s:X}' for s in hit.get('atlas_secondary_offsets',()))
+                row['proj_native_header'] = hit['atlas_header']
+                row['source'] = ('Effect not bound · rescan' if hit.get('engine_resource','').startswith('Stock effect') else 'Finishing descriptor · editable' if hit.get('fmt')=='finishing_descriptor' and hit.get('atlas_catalog_edit') else 'Live base · read-only' if hit.get('engine_resource') and hit.get('atlas_read_only') else 'Unmapped · read-only' if hit.get('fmt')=='unmapped_reference' else 'Mapped · read-only' if hit.get('atlas_read_only') else 'Live · editable')
+                self.moves.append(row)
+        self._all_moves = list(self.moves)
+        self._cached_count_var.set(f"Cached moves: {len(self._all_moves):,}")
+        current = (self._scope_var.get(), self._search_var.get(), self._layout, self._current_view_key, self._selected_move)
+        if current[:4] == selection[:4] and current[4] is selection[4]:
+            self._open_projectile_table(legacy=legacy)
+        else:
+            self._apply_filters(reset_page=False)
+        if not legacy:
+            readonly = sum(bool(h.get("atlas_read_only")) for h in hits)
+            layout = f"stock layout: {profile['asset']}" if profile else "custom/unmatched layout"
+            self._status_var.set(f"{len(hits)} records · {len(hits)-readonly} editable · {readonly} not bound · {unknown} unresolved fighter sites · {layout}" + (f" · {profile.get('engine_effect',0)} stock effect · {profile.get('engine_finishers',0)} finishers · {profile.get('engine_skipped',0)} changed · {profile.get('engine_candidates',0)} unresolved effect candidate(s)" if profile else ""))
+
     def _open_geometry_view(self):
         self._activate_view('hitbox')
 
@@ -725,6 +941,43 @@ class LeanFrameDataWindow(FDCellEditorsMixin):
             self._status_var.set('Select a move first.');return
         self._edit_hitbox_main(self._selected_item,self._selected_move,'')
 
+    def _open_properties(self):
+        self._notebook.select(self._fields_tab)
+
+    def _edit_overview_value(self, key):
+        mv, item = self._selected_move, self._selected_item
+        if not isinstance(mv, dict) or not item:
+            self._status_var.set("Select a move first."); return
+        value = self._format_column(mv, key)
+        if value in ("", "not found", None):
+            self._status_var.set("No cached value. Inspect the existing properties before editing."); return
+        self._route_standard_edit(key, item, mv, value)
+        self._refresh_row(item, mv)
+        self._refresh_visible_inspector_tab()
+
+    def _switch_layout(self, mode, *, reset_columns=True, render=True):
+        if mode not in ("Focused", "Full"):
+            return
+        self._layout = mode
+        self._layout_var.set(mode)
+        if mode == "Full":
+            if str(self._right_pane) in self._panes.panes():
+                self._panes.forget(self._right_pane)
+            self._view_combo.configure(state="readonly")
+            if reset_columns:
+                self._current_view_key = "full"
+                self._view_var.set(_VIEW_LABELS["full"])
+        else:
+            if str(self._right_pane) not in self._panes.panes():
+                self._panes.add(self._right_pane, weight=3)
+            self._view_combo.configure(state="disabled")
+            self._notebook.select(self._overview_tab)
+            self.root.update_idletasks()
+            self._panes.sashpos(0, min(350, round(self._panes.winfo_width() * .29)))
+        self._set_table_view(self._current_view_key)
+        if render:
+            self._render_page()
+
     def _change_view(self):
         view_key = _LABEL_TO_VIEW.get(self._view_var.get(), "core")
         self._activate_view(view_key)
@@ -732,22 +985,45 @@ class LeanFrameDataWindow(FDCellEditorsMixin):
     def _activate_view(self, view_key: str):
         if view_key not in _VIEW_LABELS:
             view_key = "core"
+        if self._layout == "Focused":
+            self._switch_layout("Full", reset_columns=False, render=False)
         self._current_view_key = view_key
         self._view_var.set(_VIEW_LABELS[view_key])
         self._set_table_view(view_key)
         self._render_page()
 
     def _set_table_view(self, view_key: str):
-        if view_key == "custom":
+        if self._layout == "Focused":
+            cols = ("move",)
+        elif view_key == "custom":
             cols = tuple(c for c in self._custom_columns if c in self._logical_columns)
             if not cols:
                 cols = ("move",)
         else:
             cols = tuple(c for c in _TABLE_VIEW_GROUPS.get(view_key, _TABLE_VIEW_GROUPS["core"]) if c in self._logical_columns)
+        native_scope=self._scope_var.get()=="Projectiles"
+        if native_scope and self._layout=="Full" and view_key=="projectile":
+            cols=tuple(c for c in cols if c not in FPI.NATIVE_HIDDEN_COLUMNS)
         self.tree.configure(displaycolumns=cols)
+        compact = {"move":210,"startup":65,"active":78,"recovery":76,"damage":70,"meter":65,"hitstun":68,"blockstun":76,"hitstop":68,"invuln":128,"baroque_probe":125,"guard_point":115,"armor":105,"counter":100}
+        for col in cols:
+            width = compact.get(col,_COLUMN_WIDTH.get(col,105)) if self._layout=="Full" and view_key=="full" else _COLUMN_WIDTH.get(col,105)
+            self.tree.heading(col,text=self._field_label(col))
+            self.tree.column(col,width=width,stretch=(col=="move" and self._layout=="Focused"))
 
     def _field_label(self, key: str) -> str:
         key = str(key)
+        if self._scope_var.get()=="Projectiles" and key=="source": return "Value source"
+        if self._scope_var.get()=="Projectiles" and key in FPI.NATIVE_LABELS: return FPI.NATIVE_LABELS[key]
+        if key in FPI.NATIVE_COLUMN_INFO: return FPI.PROJECTILE_LABELS[key]
+        if key == "atlas_countdown": return "Atlas countdown markers"
+        if key == "proj_native_actions": return "Referencing actions"
+        if key == "proj_native_owner": return "Owner slot"
+        if key == "proj_native_refs": return "SEQ reference sites"
+        if key == "proj_native_secondary": return "Motion block offsets"
+        if key == "proj_native_header": return "Definition header (raw)"
+        if key == "baroque_probe": return "Baroque cancel"
+        if key == "invuln": return "Invulnerability"
         if key == 'hb_main': return 'Hitbox radius / shapes'
         if key == 'stretch_len': return 'Limb stretch length'
         if key in ('hb_x','hb_y'): return 'Legacy raw offset (unverified)'
@@ -863,7 +1139,7 @@ class LeanFrameDataWindow(FDCellEditorsMixin):
     def _format_column(self, mv: dict, col: str) -> str:
         # Projectile / super owned fields have their own canonical formatters.
         try:
-            if col in FPI.PROJECTILE_COLUMNS and FPI.is_projectile_row(mv):
+            if (col in FPI.PROJECTILE_COLUMNS or col in ("damage", "kb_x", "air_kb")) and FPI.is_projectile_row(mv):
                 return FPI.format_projectile_value(mv, col)
         except Exception:
             pass
@@ -873,6 +1149,11 @@ class LeanFrameDataWindow(FDCellEditorsMixin):
         except Exception:
             pass
 
+        if col == "atlas_countdown": return marker_text(atlas_markers(self.target_slot, mv))
+        if col in {p[3] for p in PROTECTION}:
+            row = next(r for r,p in zip(protection_rows(mv),PROTECTION) if p[3]==col)
+            original = mv.get(col)
+            return _cheap_preview(original, 180) if original and str(original).lower() != "none" else row[2]
         if col == "move": return self._move_label(mv)
         if col == "hits": return self._hit_count(mv)
         if col == "damage": return "" if mv.get("damage") is None else str(mv.get("damage"))
@@ -1009,7 +1290,7 @@ class LeanFrameDataWindow(FDCellEditorsMixin):
             self._selection_title_var.set("Select a move")
             self._selection_sub_var.set("No Dolphin reads occur when you browse.")
             self._clear_inspector()
-        if self._current_view_key=="hitbox":self._schedule_geometry_page()
+        if self._layout == "Full" and self._current_view_key=="hitbox":self._schedule_geometry_page()
 
     def _refresh_row(self, item: str, mv: dict):
         if not item or not self.tree.exists(item):
@@ -1043,82 +1324,8 @@ class LeanFrameDataWindow(FDCellEditorsMixin):
         else:
             hint = f"{len(mv):,} cached fields"
         self._selection_sub_var.set(f"{kind}  |  {addr}  |  {hint}")
-        # Populate real radius data for the selected move even in the core view.
-        if not mv.get('hb_geometry_scanned'):
-            try:
-                from .geometry_tools import populate_geometry
-                populate_geometry(mv,self._read_move_geometry(mv));self._refresh_row(item,mv)
-            except (ValueError,OSError):pass
-        # Only the visible inspector tab is populated.
+        # Geometry is explicit; browsing a cached move never triggers a memory read.
         self._refresh_visible_inspector_tab()
-        self._refresh_protection_timeline(mv)
-
-    def _coerce_ranges(self, value):
-        out = []
-        if isinstance(value, (list, tuple)):
-            for row in value:
-                if isinstance(row, (list, tuple)) and len(row) >= 2:
-                    try:
-                        a, b = int(row[0]), int(row[1])
-                        if b >= a:
-                            out.append((a, b))
-                    except Exception:
-                        pass
-        return out
-
-    def _coerce_segments(self, value):
-        out = []
-        if isinstance(value, (list, tuple)):
-            for row in value:
-                if isinstance(row, (list, tuple)) and len(row) >= 2:
-                    try:
-                        a, b = int(row[0]), int(row[1])
-                        if b >= a:
-                            out.append((a, b))
-                    except Exception:
-                        pass
-        return out
-
-    def _refresh_protection_timeline(self, mv=None):
-        canvas = getattr(self, "protection_canvas", None)
-        if canvas is None:
-            return
-        try:
-            canvas.delete("all")
-            width = max(400, int(canvas.winfo_width() or 400))
-        except Exception:
-            return
-        if not isinstance(mv, dict):
-            canvas.create_text(10, 10, anchor="nw", text="Protection timeline: select a move", fill="#8FA2B8", font=("Segoe UI", 9))
-            return
-        runtime = mv.get("runtime_protection") if isinstance(mv.get("runtime_protection"), dict) else {}
-        lanes = [
-            ("INVULN", self._coerce_ranges(mv.get("invuln_ranges") or runtime.get("invuln_ranges")), "#1F6AA5"),
-            ("COUNTER", self._coerce_segments(mv.get("counter_segments") or runtime.get("counter_segments")), "#A65A2A"),
-            ("GUARD", self._coerce_segments(mv.get("guard_point_segments") or runtime.get("guard_segments")), "#5B7F37"),
-            ("ARMOR", self._coerce_ranges(mv.get("armor_segments") or runtime.get("armor_segments")), "#785A9C"),
-            ("BAROQUE", self._coerce_ranges(mv.get("baroque_ranges") or runtime.get("baroque_ranges")), "#8A4B63"),
-        ]
-        ends = [int(mv.get("animation_total_frames") or 0), int(mv.get("recovery") or 0), int(mv.get("active_end") or 0), 20]
-        for _name, ranges, _color in lanes:
-            ends.extend(b for _a, b in ranges)
-        end_frame = max(ends) if ends else 20
-        left = 70
-        right = max(left + 100, width - 10)
-        def fx(frame):
-            return left + (max(0, int(frame)) / max(1, end_frame + 1)) * (right - left)
-        canvas.create_text(10, 5, anchor="nw", text=f"PROTECTION TIMELINE  |  1-{end_frame}F", fill="#C9D7E8", font=("Segoe UI", 8, "bold"))
-        y = 27
-        for name, ranges, color in lanes:
-            canvas.create_text(10, y + 5, anchor="w", text=name, fill="#9FB2C8", font=("Segoe UI", 7, "bold"))
-            canvas.create_rectangle(left, y, right, y + 10, fill="#223247", outline="")
-            for a, b in ranges:
-                canvas.create_rectangle(fx(a), y, max(fx(b + 1) - 1, fx(a) + 2), y + 10, fill=color, outline="")
-            if not ranges:
-                label_present = bool(mv.get(name.lower()) or (name == "GUARD" and mv.get("guard_point")) or (name == "BAROQUE" and mv.get("baroque_probe")))
-                if label_present:
-                    canvas.create_text(left + 4, y + 5, anchor="w", text="detected / frames unprofiled", fill="#AAB8C8", font=("Segoe UI", 7))
-            y += 19
 
     def _clear_inspector(self):
         for tree in (getattr(self, "fields_tree", None), getattr(self, "native_tree", None), getattr(self, "native_words_tree", None), getattr(self, "frame_map_tree", None)):
@@ -1129,10 +1336,7 @@ class LeanFrameDataWindow(FDCellEditorsMixin):
         self._unknown_row_to_index.clear()
         self._native_word_row_to_offset.clear()
         self._frame_map_rows = []
-        try:
-            self._refresh_protection_timeline(None)
-        except Exception:
-            pass
+        self._overview.refresh(None)
         try:
             self.raw_combo.configure(values=())
             self.raw_combo.set("")
@@ -1144,13 +1348,15 @@ class LeanFrameDataWindow(FDCellEditorsMixin):
         self._refresh_visible_inspector_tab()
 
     def _refresh_visible_inspector_tab(self):
-        if not isinstance(self._selected_move, dict):
+        if self._layout != "Focused" or not isinstance(self._selected_move, dict):
             return
         try:
             tab = self._notebook.tab(self._notebook.select(), "text")
         except Exception:
             tab = "Move properties"
-        if tab == "Move properties":
+        if tab == "Overview":
+            self._overview.refresh(self._selected_move)
+        elif tab == "Move properties":
             self._refresh_fields()
         elif tab == "Unknown / Native":
             self._refresh_native_ops()
@@ -1209,6 +1415,10 @@ class LeanFrameDataWindow(FDCellEditorsMixin):
         return seen
 
     def _field_mode(self, mv: dict, key: str) -> str:
+        if key == "atlas_countdown": return "READ"
+        if (mv.get("_proj_hit") or {}).get("atlas_native"):
+            info = FPI.PROJECTILE_FIELD_INFO.get(key)
+            return "EDIT" if info and FPI.projectile_editable(key) and self._field_address_for(mv,key) else "READ"
         if key in ("stretch_part", "stretch_len", "stretch_width", "stretch_height", "stretch_time"):
             return "EDIT" if mv.get(f"{key}_addr") else "READ"
         if key in _STANDARD_EDITABLE or key in ("hb_r","hb_candidates"):
@@ -1243,6 +1453,12 @@ class LeanFrameDataWindow(FDCellEditorsMixin):
         return "READ"
 
     def _field_address_for(self, mv: dict, key: str) -> int | None:
+        hit = mv.get("_proj_hit") or {}
+        if hit.get("atlas_native"):
+            info = FPI.PROJECTILE_FIELD_INFO.get(key)
+            if not info:return None
+            expected = NP.expected_field_address(hit,info[0])
+            return expected if expected and FPI.projectile_field_addr(mv,key)==expected else None
         try:
             if FPI.is_projectile_row(mv):
                 a = FPI.projectile_field_addr(mv, key)
@@ -1845,7 +2061,10 @@ class LeanFrameDataWindow(FDCellEditorsMixin):
         except Exception:
             return
         if col == "move":
-            self._status_var.set("Move replacement is intentionally outside the lean click path. Use the main move-edit tools for animation replacement.")
+            self.tree.selection_set(item)
+            self.tree.focus(item)
+            self._on_select()
+            self._switch_layout("Focused")
             return
         mv = self._item_to_move.get(item)
         if not isinstance(mv, dict): return
@@ -1939,7 +2158,7 @@ class LeanFrameDataWindow(FDCellEditorsMixin):
         except Exception as exc:self._status_var.set(str(exc));return
         jobs=iter(list(self._item_to_move.items()))
         def batch():
-            if generation!=self._geometry_generation or self._current_view_key!='hitbox' or not self.root.winfo_exists():return
+            if self._closing or self._layout != "Full" or generation!=self._geometry_generation or self._current_view_key!='hitbox' or not self.root.winfo_exists():return
             try:
                 for _ in range(6):
                     item,mv=next(jobs)
@@ -2030,6 +2249,13 @@ class LeanFrameDataWindow(FDCellEditorsMixin):
             messagebox.showinfo(title, str(exc), parent=self.root)
 
     def _route_standard_edit(self, col_name: str, item: str, mv: dict, current_val: str) -> None:
+        if col_name == "atlas_countdown":
+            self._status_var.set("Static script evidence only; not an editable cancel window."); return
+        if (mv.get("_proj_hit") or {}).get("atlas_native"):
+            if self._field_address_for(mv,col_name) and FPI.projectile_editable(col_name):
+                self._edit_projectile_value(col_name,item,mv)
+            else:self._status_var.set("No direct writable operand for this column. Select a mapped property or raw word; rescan if the effect resource is not loaded.")
+            return
         if col_name in ("hb_r","hb_candidates","hb_main","hb","hb_x","hb_y"):
             self._open_move_geometry(item,mv);return
         if col_name in _STRETCH_FIELDS:
@@ -2093,18 +2319,73 @@ class LeanFrameDataWindow(FDCellEditorsMixin):
         if not info:
             self._status_var.set(f"No projectile writer for {col}"); return
         _key, label, typ = info
+        if (mv.get("_proj_hit") or {}).get("atlas_native"):label=FPI.NATIVE_LABELS.get(col,label)
         current = FPI.format_projectile_value(mv, col)
-        text = simpledialog.askstring(f"Edit {label}", f"{label}\nType: {typ}\nCurrent: {current}\n\nNew value:", parent=self.root, initialvalue=str(current or "0"))
+        hit = mv.get('_proj_hit') or {}
+        if hit.get('atlas_native') and not self._field_address_for(mv,col):
+            self._status_var.set('No live operand for this field. Rescan projectiles to locate missing resources.');return
+        meaning = FDGlossary.description(col)
+        if hit.get('atlas_catalog_edit'):
+            if _key.startswith('raw_'):meaning = (meaning or '') + '\nRaw native word: changing this may alter flags or unmapped behavior.'
+            meaning = (meaning or '') + '\nShared definitions or motion blocks affect every referencing attack.'
+
+        help_line = f"\n\n{meaning}" if meaning else ""
+        text = simpledialog.askstring(f"Edit {label}", f"{label}\nType: {typ}\nCurrent: {current}{help_line}\n\nNew value:", parent=self.root, initialvalue=str(current or "0"))
         if text is None: return
         try:
             value = float(text) if typ == "f32" else int(text, 0)
+            hit = mv.get("_proj_hit") or {}
+            if hit.get("atlas_native"):
+                from tvcgui.platform.dolphin import rbytes
+                base,table = self._bound_actor()
+                fresh=NP.verify_live(rbytes,table,hit)
+                NP.validate_edit(fresh,_key,value)
+                if self._bound_actor() != (base,table):raise ValueError("Fighter table changed during verification")
+                expected = NP.expected_field_address(hit,_key)
+                if not expected or FPI.projectile_field_addr(mv,col) != expected or hit.get("proj_damage_peers"):
+                    raise ValueError("No exact native field writer for this value")
+                if typ == "f32" and not math.isfinite(value):raise ValueError("Expected finite value")
+                if col == "damage" and not hit.get("atlas_catalog_edit") and hit.get("fmt") != "super_beam_card" and not 0 <= value <= 65535:
+                    raise ValueError("Template damage must be 0–65535")
+                for k in ("min_speed","max_speed","speed","accel","arc","arc2"):
+                    if k in fresh:hit[k]=fresh[k]
             ok = tracked_call(self, mv, FPI.write_projectile_value, mv, col, value)
         except Exception as exc:
             messagebox.showerror("Invalid value", str(exc), parent=self.root); return
         if not ok:
             messagebox.showerror("Write failed", f"Could not write {label}.", parent=self.root); return
+        if _key in {"speed", "accel", "min_speed", "max_speed", "arc", "arc2", "super_speed", "super_accel"} and hit.get("engine_motion"):
+            # The detailed variant summary was a snapshot, not a live feed.
+            hit["engine_motion"] = "Motion edited; reopen Frame Data for a fresh variant snapshot"
         _dk = (id(mv), col); self._dirty.add(_dk); self._dirty_refs[_dk] = (mv, col); self._refresh_row(item, mv)
+        if hit.get('atlas_catalog_edit'):self._refresh_projectile_aliases()
+        self._refresh_visible_inspector_tab()
         self._status_var.set(f"Wrote {label}")
+
+    def _refresh_projectile_aliases(self):
+        from tvcgui.platform.dolphin import rbytes
+        # One snapshot per bound resource, then update all cached aliases.
+        resources={}
+        for row in self.moves:
+            hit=row.get('_proj_hit') or {}
+            if not hit.get('atlas_catalog_edit'):continue
+            key=(hit['atlas_edit_base'],hit['atlas_edit_size'])
+            if key not in resources:resources[key]=rbytes(*key)
+            data=resources[key]
+            if not data or len(data)!=key[1]:continue
+            for field,(off,typ) in hit['atlas_field_map'].items():
+                hit[field]=struct.unpack_from('>'+typ,data,off)[0]
+            if 'dmg' in hit:row['damage']=hit['engine_damage']=hit['dmg']
+            if 'raw_flags_a' in hit and 'raw_flags_b' in hit:
+                a,b=hit['raw_flags_a'],hit['raw_flags_b']
+                hit['engine_flags']=f'0x{a:08X} / 0x{b:08X}'
+                hit['engine_default_hitstun']=12 if a&1 else 17 if a&2 else 21 if a&4 else 17
+                hit['engine_default_blockstun']=9 if a&1 else 12 if a&2 else 15 if a&4 else 12
+                hit['engine_clash_class']=f'0x{(b&0x1c0) or 0x100:X}'
+                hit['engine_reflection_veto']='Set' if b&1 else 'Clear'
+                hit['engine_reflection_request']='Set' if a&0x8000 else 'Clear'
+        for item,row in self._item_to_move.items():
+            if (row.get('_proj_hit') or {}).get('atlas_catalog_edit'):self._refresh_row(item,row)
 
     def _edit_super_value(self, col: str, item: str, mv: dict):
         info = FSI.super_field_edit_info(col)
@@ -2295,6 +2576,8 @@ class LeanFrameDataWindow(FDCellEditorsMixin):
         seen = set()
         skipped = 0
         for _dk, (mv, col) in list(self._dirty_refs.items()):
+            if (mv.get('_proj_hit') or {}).get('atlas_catalog_edit'):
+                skipped+=1;continue
             group = self._patch_group_for_col(col)
             if not group:
                 skipped += 1
@@ -2545,15 +2828,22 @@ class LeanFrameDataWindow(FDCellEditorsMixin):
                 'Restore all edits recorded for this fighter to their values before editing? Saved patch files are not deleted. Earlier or external changes are not included.', parent=self.root):
             return False
         try:
+            candidates=self._edit_history.entries if all_edits else self._edit_history.entries[-1:]
+            _,table=self._bound_actor()
+            for edit in candidates:
+                hit=edit.move.get('_proj_hit') or {}
+                if hit.get('atlas_catalog_edit'):NP.verify_live(rbytes,table,hit)
             edits = self._edit_history.restore(self._edit_owner(), rbytes, wbytes, all_edits=all_edits)
             for edit in reversed(edits):
                 for key in list(self._dirty_refs):
                     if key[0] == id(edit.move): self._dirty_refs.pop(key)
                 self._dirty_refs.update(edit.dirty)
                 for mv in self._item_to_move.values():
+                    if (edit.move.get('_proj_hit') or {}).get('atlas_catalog_edit'):continue
                     if mv is not edit.move and mv.get('abs')==edit.move.get('abs') and mv.get('id')==edit.move.get('id') and mv.get('_hit_segment_index')==edit.move.get('_hit_segment_index'):
                         mv.update(edit.move)
             self._dirty = set(self._dirty_refs)
+            if any((e.move.get('_proj_hit') or {}).get('atlas_catalog_edit') for e in edits):self._refresh_projectile_aliases()
             for item, mv in self._item_to_move.items():
                 self._refresh_row(item, mv)
             self._refresh_visible_inspector_tab()
@@ -2605,7 +2895,8 @@ class LeanFrameDataWindow(FDCellEditorsMixin):
                 self.root.after_cancel(self._search_after)
         except Exception:
             pass
-        try: self.root.destroy()
+        try:
+            (self._outer if self._embedded else self.root).destroy()
         except Exception: pass
 
 
@@ -2620,6 +2911,22 @@ def open_editable_frame_data_window(slot_label, scan_data):
             target = slot; break
     if not target:
         return
+    _prepare_roster_target(target)
+
+    def create(master_root):
+        ui_started = time.perf_counter()
+        LeanFrameDataWindow(master_root, slot_label, target)
+        elapsed = (time.perf_counter() - ui_started) * 1000.0
+        if elapsed >= 250.0:
+            print(f"[fd window] Tk construction {slot_label}: {elapsed:.0f} ms", flush=True)
+
+    prep_elapsed = (time.perf_counter() - launch_started) * 1000.0
+    if prep_elapsed >= 250.0:
+        print(f"[fd window] profile preparation {slot_label}: {prep_elapsed:.0f} ms", flush=True)
+    tk_call(create)
+
+
+def _prepare_roster_target(target):
     # Preserve observed timing enrichment, but only for the requested fighter.
     # The old entry point walked every slot before even deciding which window
     # to open.
@@ -2641,14 +2948,246 @@ def open_editable_frame_data_window(slot_label, scan_data):
             except Exception:
                 pass
 
-    def create(master_root):
-        ui_started = time.perf_counter()
-        LeanFrameDataWindow(master_root, slot_label, target)
-        elapsed = (time.perf_counter() - ui_started) * 1000.0
-        if elapsed >= 250.0:
-            print(f"[fd window] Tk construction {slot_label}: {elapsed:.0f} ms", flush=True)
 
-    prep_elapsed = (time.perf_counter() - launch_started) * 1000.0
-    if prep_elapsed >= 250.0:
-        print(f"[fd window] profile preparation {slot_label}: {prep_elapsed:.0f} ms", flush=True)
+
+ROSTER_SLOTS = ("P1-C1", "P1-C2", "P2-C1", "P2-C2")
+_ROSTER_WINDOW = None
+
+
+class RosterFrameDataWindow:
+    """One native window, prebuilt fighter panes, independent edit histories."""
+    def __init__(self, master, rows, names, validate, refresh, *, loading=None, notice=""):
+        self.master = master
+        self.root = tk.Toplevel(master)
+        self.root.title("Frame Data — roster")
+        width = min(1540, self.root.winfo_screenwidth() - 40)
+        height = min(860, self.root.winfo_screenheight() - 90)
+        self.root.geometry(f"{width}x{height}")
+        self.root.minsize(min(width, 900), min(height, 550))
+        try:
+            apply_titlebar_icon(self.root, master)
+        except Exception:
+            pass
+        fd_tree.configure_styles(self.root)
+        self.root.protocol("WM_DELETE_WINDOW", self.close)
+        self.panes = {}
+        self.selected = None
+        self._preload_after = None
+        self._pending = []
+        self._preloading = False
+        self._preload_errors = {}
+        self._closed = False
+        self.tabs = {}
+        self.header = ttk.Frame(self.root, style="FD.TFrame", padding=(8, 5))
+        self.header.pack(fill="x")
+        for slot in ROSTER_SLOTS:
+            button = ttk.Button(self.header, command=lambda slot=slot: self.select(slot))
+            button.pack(side="left", expand=True, fill="x", padx=2)
+            self.tabs[slot] = button
+        self.refresh_button = ttk.Button(self.header, text="Refresh roster", command=refresh)
+        self.refresh_button.pack(side="right", padx=5)
+        self.status = ttk.Label(self.root, style="Muted.Top.TLabel", padding=(12, 6))
+        self.status.pack(fill="x")
+        self.body = ttk.Frame(self.root, style="FD.TFrame")
+        self.body.pack(fill="both", expand=True)
+        self.wait_card = ttk.Frame(self.body, style="Hero.TFrame", padding=(28, 24))
+        self.wait_title = ttk.Label(self.wait_card, style="HeroTitle.TLabel")
+        self.wait_title.pack(anchor="w")
+        self.message = ttk.Label(self.wait_card, style="HeroSub.TLabel", wraplength=670, justify="left")
+        self.message.pack(anchor="w", pady=(12, 14))
+        self.progress = ttk.Progressbar(self.wait_card, mode="indeterminate", length=360)
+        self.progress.pack(fill="x", pady=(0, 12))
+        self.detail = ttk.Label(self.wait_card, style="HeroSub.TLabel", wraplength=670, justify="left")
+        self.detail.pack(anchor="w")
+        self.update(rows, names, validate, refresh, loading=loading, notice=notice)
+
+    def _cancel_preload(self):
+        if self._preload_after is not None:
+            self.root.after_cancel(self._preload_after)
+            self._preload_after = None
+        self._pending.clear()
+        self._preloading = False
+
+    def _hide_panes(self):
+        for pane in self.panes.values():
+            pane._outer.pack_forget()
+        self.progress.stop()
+        self.wait_card.place_forget()
+        for key in ("<Control-z>", "<Control-f>", "<Escape>"):
+            self.root.unbind(key)
+
+    def update(self, rows, names, validate, refresh, *, focus=True, loading=None, notice=""):
+        if self._closed:
+            return
+        self._cancel_preload()
+        self._preload_errors.clear()
+        self.validate = validate
+        self.loading = loading
+        self.notice = notice
+        self.names = dict(names)
+        self.refresh_button.configure(command=refresh)
+        self.rows = {r["slot_label"]: r for r in rows if r.get("slot_label") in ROSTER_SLOTS}
+        for slot, pane in list(self.panes.items()):
+            # Preserve edit/undo state only while the original table is still live.
+            if slot not in self.rows or not validate(slot, pane.target_slot):
+                pane._on_close()
+                del self.panes[slot]
+        for slot, button in self.tabs.items():
+            name = names.get(slot) or "Empty"
+            state = (" · Cached" if slot in self.rows else
+                     " · Loading" if name != "Empty" and loading else
+                     " · Unverified" if name != "Empty" else "")
+            button.configure(text=f"{slot} · {name}{state}")
+        self.selected = self.selected or next(iter(self.rows), ROSTER_SLOTS[0])
+        if loading:
+            self._hide_panes()
+            for button in self.tabs.values():
+                button.state(["disabled"])
+            self.refresh_button.state(["disabled"])
+            phase, explanation = {
+                "preview": ("Checking live fighters", "Confirming the current roster and character-table identities."),
+                "workbench": ("Loading saved move profiles", "Reading cached frame data for all four fighters."),
+                "dynamic": ("Building missing fighter profiles", "Scanning missing profiles."),
+                "verify": ("Verifying scanned profiles", "Rechecking the live character tables after the scan."),
+                "final_workbench": ("Loading verified profiles", "Reopening the saved profiles for the current roster."),
+            }.get(loading, ("Loading Frame Data", "Preparing fighter profiles."))
+            self.status.configure(text=phase + "…")
+            self._show_message(phase + "…", explanation,
+                               busy=True)
+            if focus:
+                raise_and_focus(self.root)
+            return
+        self._pending = [slot for slot in ROSTER_SLOTS
+                         if slot in self.rows and slot not in self.panes and validate(slot, self.rows[slot])]
+        if self._pending:
+            # Build cached widgets in small batches on Tk's own thread. No
+            # gameplay worker, live scan, or per-switch construction.
+            self._preloading = True
+            self._preload_total = len(self._pending)
+            self._hide_panes()
+            for button in self.tabs.values():
+                button.state(["disabled"])
+            self.refresh_button.state(["disabled"])
+            self._show_preload_progress()
+            self._preload_after = self.root.after(15, self._preload_next)
+        else:
+            self._finish_preload()
+        if focus:
+            raise_and_focus(self.root)
+
+    def _show_message(self, title, text, detail="", *, busy=False):
+        self.wait_title.configure(text=title)
+        self.message.configure(text=text)
+        self.detail.configure(text=detail)
+        self.progress.stop()
+        if busy:
+            if not self.progress.winfo_manager():
+                self.progress.pack(fill="x", pady=(0, 12), before=self.detail)
+            self.progress.start(18)
+        else:
+            self.progress.pack_forget()
+        self.wait_card.place(relx=0.5, rely=0.40, anchor="center", relwidth=0.68)
+
+    def _show_preload_progress(self):
+        slot = self._pending[0]
+        done = self._preload_total - len(self._pending)
+        name = self.rows[slot].get("char_name") or slot
+        self.status.configure(text=f"Preparing fighter views · {done}/{self._preload_total}")
+        self._show_message("Preparing fighter views…", f"{name} · {slot}   |   {done} of {self._preload_total} new views prepared",
+                           busy=True)
+
+    def _preload_next(self):
+        self._preload_after = None
+        if self._closed or not self._preloading:
+            return
+        slot = self._pending.pop(0)
+        row = self.rows.get(slot)
+        if row is not None and self.validate(slot, row):
+            # If construction fails, clean up only the new pane's widgets.
+            before = set(self.body.winfo_children())
+            try:
+                _prepare_roster_target(row)
+                if self.validate(slot, row):
+                    pane = LeanFrameDataWindow(self.master, slot, row, roster_root=self.root, pane_parent=self.body)
+                    if self.validate(slot, row):
+                        self.panes[slot] = pane
+                    else:
+                        pane._on_close()
+            except Exception as exc:
+                for widget in set(self.body.winfo_children()) - before:
+                    widget.destroy()
+                self._preload_errors[slot] = str(exc)
+                print(f"[fd roster] {slot} preparation failed: {exc!r}", flush=True)
+        if self._pending:
+            self._show_preload_progress()
+            self._preload_after = self.root.after(15, self._preload_next)
+        else:
+            self._finish_preload()
+
+    def _finish_preload(self):
+        self._preloading = False
+        for button in self.tabs.values():
+            button.state(["!disabled"])
+        self.refresh_button.state(["!disabled"])
+        total = sum(bool(name) for name in self.names.values())
+        ready = len(self.panes)
+        for slot, button in self.tabs.items():
+            name = self.names.get(slot) or "Empty"
+            state = " · Ready" if slot in self.panes else " · Unverified" if name != "Empty" else ""
+            button.configure(text=f"{slot} · {name}{state}")
+        self.status.configure(text=self.notice or f"{ready} of {total} live fighter views ready")
+        if self.selected not in self.panes and self.panes:
+            self.selected = next(slot for slot in ROSTER_SLOTS if slot in self.panes)
+        self.select(self.selected)
+
+    def select(self, slot):
+        if self._closed or self._preloading or self.loading or slot not in self.tabs:
+            return
+        self.selected = slot
+        for key, button in self.tabs.items():
+            button.state(["pressed"] if key == slot else ["!pressed"])
+        self._hide_panes()
+        row = self.rows.get(slot)
+        pane = self.panes.get(slot)
+        if pane is not None and not self.validate(slot, pane.target_slot):
+            pane._on_close()
+            del self.panes[slot]
+            pane = None
+        if row is None or not self.validate(slot, row) or pane is None:
+            reason = self._preload_errors.get(slot)
+            name = self.names.get(slot) or "Empty slot"
+            if reason:
+                title, text = "View preparation failed", str(reason)
+            elif not self.names.get(slot):
+                title, text = "No fighter in this slot", "Enter a match with a fighter in this slot, then refresh the roster."
+            else:
+                title, text = "Profile not verified", f"{name} · {slot} could not be safely matched to an editable profile."
+            self._show_message(title, text, (self.notice + " " if self.notice else "") +
+                               "Select a ready fighter or use Refresh roster to retry. No stale addresses will be used.")
+            return
+        pane._outer.pack(fill="both", expand=True)
+        pane._bind_shortcuts()
+
+    def close(self):
+        global _ROSTER_WINDOW
+        self._closed = True
+        self._cancel_preload()
+        self.progress.stop()
+        for pane in self.panes.values():
+            pane._on_close()
+        self.panes.clear()
+        self.root.destroy()
+        if _ROSTER_WINDOW is self:
+            _ROSTER_WINDOW = None
+
+
+def open_roster_frame_data_window(rows, names, validate, refresh, *, update_only=False, loading=None, notice=""):
+    def create(master):
+        global _ROSTER_WINDOW
+        if _ROSTER_WINDOW is None or not _ROSTER_WINDOW.root.winfo_exists():
+            if update_only:
+                return
+            _ROSTER_WINDOW = RosterFrameDataWindow(master, rows, names, validate, refresh, loading=loading, notice=notice)
+        else:
+            _ROSTER_WINDOW.update(rows, names, validate, refresh, focus=not update_only, loading=loading, notice=notice)
     tk_call(create)

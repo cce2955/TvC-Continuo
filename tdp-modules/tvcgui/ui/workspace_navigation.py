@@ -101,7 +101,7 @@ def choose_workspace(current, nav_rects, click):
 # Per-fighter shortcuts depend on intent; services themselves never do.
 def card_tools(workspace):
     return {
-        'Dashboard': ('quick',),
+        'Dashboard': ('quick','frame','mission'),
         'Training': ('quick','mission'),
         'Visuals': (),
         'Balance': ('frame',),

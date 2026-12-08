@@ -11,6 +11,7 @@ import struct
 from typing import Any
 
 from tvcgui.features.combat import projectile_scanner as P
+from . import native_projectiles as NP, projectile_editable as EDIT
 
 
 PROJECTILE_COLUMNS = (
@@ -163,6 +164,74 @@ PROJECTILE_FIELD_INFO = {
     "proj_final_particle_fx": ("super_final_particle_fx", "Final Particle FX", "u32"),
     "proj_final_spawn_bone": ("super_final_spawn_bone", "Final Spawn Bone", "u32"),
 }
+
+# Native-only columns use exact resource offsets, never the legacy signature writer.
+NATIVE_COLUMN_INFO = {
+    'proj_min_speed':('min_speed','Minimum speed','f32'),
+    'proj_max_speed':('max_speed','Maximum speed','f32'),
+    'proj_spawn_selector':('spawn_selector','Spawn attachment selector','u32'),
+    'proj_spawn_offset_1':('spawn_offset_1','Spawn offset 1','f32'),
+    'proj_spawn_offset_2':('spawn_offset_2','Spawn offset 2','f32'),
+    'proj_spawn_offset_3':('spawn_offset_3','Spawn offset 3','f32'),
+    'proj_timer_init':('timer_init','Timer initialization','i32'),
+    'proj_config_78':('config_78','Configuration +78 (raw)','static'),
+    'proj_config_7c':('config_7c','Configuration +7C (raw)','static'),
+    'proj_motion_98':('motion_98','Motion +98 (candidate)','f32'),
+    'proj_motion_9c':('motion_9c','Motion +9C (candidate)','f32'),
+}
+# V2–V6 fields describe base/conditional values; not new write routes.
+ENGINE_COLUMN_INFO = {
+    'proj_engine_resource':('engine_resource','Resource / value source','static'),
+    'proj_engine_definition':('engine_definition','Definition offset','static'),
+    'proj_engine_route':('engine_route','Creation path','static'),
+    'proj_engine_contact_limit':('engine_contact_limit','Contact limit (base)','i32'),
+    'proj_engine_interval':('engine_interval','Contact interval (base)','i32'),
+    'proj_engine_hitstun':('engine_default_hitstun','Default hitstun (conditional)','static'),
+    'proj_engine_blockstun':('engine_default_blockstun','Default blockstun (conditional)','static'),
+    'proj_engine_clash_class':('engine_clash_class','Initial clash class','static'),
+    'proj_engine_priority':('engine_priority','Clash priority (default)','static'),
+    'proj_engine_reflection_veto':('engine_reflection_veto','Base reflection veto bit','static'),
+    'proj_engine_reflection_request':('engine_reflection_request','Base reflection request bit','static'),
+    'proj_engine_flags':('engine_flags','Base attack flags','static'),
+    'proj_engine_geometry':('engine_geometry','Raw geometry / shared definitions','static'),
+    'proj_engine_motion':('engine_motion','Motion variants (base)','static'),
+    'proj_engine_timer':('engine_timer','Timer initialization (per motion)','static'),
+    'proj_engine_overrides':('engine_overrides','Cataloged preparation overrides','static'),
+    'proj_engine_actions':('engine_all_actions','All cataloged action references','static'),
+    'proj_engine_sites':('engine_all_sites','All cataloged creation sites','static'),
+}
+NATIVE_COLUMN_INFO.update(ENGINE_COLUMN_INFO)
+NATIVE_COLUMN_INFO.update({
+    'proj_raw_flags_a':('raw_flags_a','Attack flags A (raw)','u32'),
+    'proj_raw_flags_b':('raw_flags_b','Attack flags B (raw)','u32'),
+})
+for _block,_end in [('primary',0x68),('motion',0x70)]:
+    for _off in range(0,_end,4):
+        _key=f'raw_{_block}_{_off:02x}'
+        NATIVE_COLUMN_INFO['proj_'+_key]=(_key,f'{_block.title()} +0x{_off:02X} (raw word)','u32')
+PROJECTILE_COLUMNS += tuple(NATIVE_COLUMN_INFO)
+PROJECTILE_FIELD_INFO.update(NATIVE_COLUMN_INFO)
+PROJECTILE_LABELS.update({k:v[1] for k,v in NATIVE_COLUMN_INFO.items()})
+# Format-specific names avoid relabeling legacy guesses as verified facts.
+NATIVE_HIDDEN_COLUMNS = frozenset(("proj_life","proj_hitbox","proj_type","proj_super_beam_scale","proj_super_beam_speed","proj_super_beam_force","proj_super_hit_radius","air_kb"))
+NATIVE_LABELS = {'proj_speed':'Initial travel speed','proj_accel':'Speed multiplier',
+                 'proj_arc':'Initial secondary-axis velocity','proj_arc2':'Secondary-axis acceleration',
+                 'proj_radius':'Base collision scale','proj_id':'Collision reference (low half)',
+                 'proj_motion_family':'Collision reference (high half)',
+                 'proj_super_hit_source':'Geometry resource offset',
+                 'proj_fixed_scale':'Fixed-point scale (candidate)',
+
+                 'proj_super_beam_visual':'Beam visual configuration (candidate)',
+                 'proj_super_air_kb_y':'Beam air knockback Y (legacy mapping)',
+                 'proj_super_lifetime':'Beam lifetime (legacy mapping)',
+                 'proj_super_accel':'Beam secondary motion (legacy mapping)',
+                 'proj_super_speed_2':'Beam motion +9C (candidate)',
+                 'proj_super_accel_b':'Beam motion +B0 (candidate)',
+                 'proj_super_accel_c':'Beam motion +D4 (candidate)',
+                 'proj_final_damage':'Final-hit damage (candidate)',
+                 'proj_final_lifetime':'Final-hit lifetime (candidate)',
+                 'proj_final_particle_fx':'Final-hit FX (candidate)',
+                 'proj_final_spawn_bone':'Final-hit bone (candidate)'}
 
 PROJECTILE_STATIC_COLUMNS = {"proj_cluster", "proj_fmt", "proj_emit_count"}
 
@@ -636,6 +705,17 @@ def _fmt_hex_or_int(value) -> str:
 
 def format_projectile_value(mv: dict, col_name: str) -> str:
     hit = mv.get("_proj_hit") or {}
+    if hit.get('atlas_native'):
+        if col_name in NATIVE_HIDDEN_COLUMNS:
+            return ''  # obsolete or duplicate aliases
+        info=PROJECTILE_FIELD_INFO.get(col_name)
+        if info:
+            key,_,typ=info
+            val=hit.get(key)
+            if val is None:return ''
+            if col_name=='damage':return _fmt_int(mv.get('damage',val))
+            return _fmt_float(val) if isinstance(val,float) else _fmt_hex_or_int(val) if key=='id' else str(val)
+    if col_name in NATIVE_COLUMN_INFO:return ''
     if _is_projectile_emitter_hit(hit):
         if col_name == "proj_emit_count":
             return _fmt_int(hit.get("emitter_count"))
@@ -823,7 +903,7 @@ def projectile_edit_initial_value(mv: dict, col_name: str) -> str:
     try:
         if typ == "f32":
             return _fmt_float(raw)
-        if typ in ("u8", "u16", "u32", "dmg"):
+        if typ in ("u8", "u16", "u32", "i32", "dmg"):
             return _fmt_int(raw)
     except Exception:
         pass
@@ -956,9 +1036,9 @@ def projectile_row_from_hit(hit: dict, row_index: int = 0) -> dict[str, Any]:
         "pretty_name": move,
         "id": None,
         "abs": addr,
-        "damage": dmg,
-        "damage_addr": hit.get("dmg_write_addr") or (addr + 2 if addr else None),
-        "_dirty_key_addr": (f"emitter:{move}" if is_emitter else (hit.get("dmg_write_addr") or addr)),
+        "damage": None if hit.get("fmt") == "unmapped_reference" and "dmg" not in hit else dmg,
+        "damage_addr": None if hit.get("atlas_read_only") else (hit.get("dmg_write_addr") or (addr + 2 if addr else None)),
+        "_dirty_key_addr": (f"emitter:{move}" if is_emitter else (hit.get("dmg_write_addr") or addr or hit.get("engine_definition"))),
         "_proj_hit": dict(hit),
         "_proj_char_key": key,
         "link_label": str(hit.get("cluster") or hit.get("fmt") or "projectile"),
@@ -1054,6 +1134,10 @@ def projectile_field_addr(mv: dict, col_name: str | None) -> int | None:
         return None
     hit_key, _label, _typ = info
 
+    if hit.get('atlas_native'):
+        if not format_projectile_value(mv,col_name):return None
+        return NP.expected_field_address(hit,hit_key)
+    if col_name in NATIVE_COLUMN_INFO:return None
     if hit_key == "dmg":
         return int(hit.get("dmg_write_addr") or mv.get("damage_addr") or (addr + P._dmg_write_offset(fmt)))
     if hit_key == "ps_card_type" and fmt in getattr(P, "PROJECTILE_SUPER_FMTS", set()):
@@ -1175,7 +1259,7 @@ def parse_projectile_input(col_name: str, text: str):
     s = str(text).strip()
     if typ == "f32":
         return float(s)
-    if typ in ("u8", "u16", "u32", "dmg"):
+    if typ in ("u8", "u16", "u32", "i32", "dmg"):
         return int(s, 16) if s.lower().startswith("0x") else int(s)
     raise ValueError("not editable")
 
@@ -1247,6 +1331,31 @@ def write_projectile_value(mv: dict, col_name: str, value) -> bool:
         return False
     fmt = _fmt_for_mv(mv)
 
+    if hit.get('atlas_catalog_edit'):
+        blob=EDIT.payload(hit,hit_key,value)
+        if not P.wbytes or not P.wbytes(addr,blob):return False
+        hit[hit_key]=struct.unpack('>'+hit['atlas_field_map'][hit_key][1],blob)[0]
+        if hit_key=='dmg':hit['engine_damage']=mv['damage']=hit[hit_key]
+        if hit_key in ('raw_flags_a','raw_flags_b'):
+            a=hit.get('raw_flags_a',0);b=hit.get('raw_flags_b',0)
+            hit['engine_flags']=f'0x{a:08X} / 0x{b:08X}'
+            hit['engine_default_hitstun']=12 if a&1 else 17 if a&2 else 21 if a&4 else 17
+            hit['engine_default_blockstun']=9 if a&1 else 12 if a&2 else 15 if a&4 else 12
+            hit['engine_clash_class']=f'0x{(b&0x1c0) or 0x100:X}'
+            hit['engine_reflection_veto']='Set' if b&1 else 'Clear'
+            hit['engine_reflection_request']='Set' if a&0x8000 else 'Clear'
+        return True
+    if hit.get('atlas_native'):
+        NP.validate_edit(hit,hit_key,value)
+        if hit_key=='dmg':
+            # Native definitions are one physical record. Never fall back to
+            # a damage-peer group, even if a legacy field slips into this row.
+            if hit.get('proj_damage_peers'):raise ValueError('Unexpected damage peers on native definition')
+            v=int(value)
+            if fmt=='super_beam_card':ok=P._write_u32(addr,v)
+            else:ok=P._write_u16(addr,v)
+            if ok:hit['dmg']=v;mv['damage']=v
+            return bool(ok)
     ok = False
     if typ == "f32":
         ok = P._write_f32(int(addr), float(value))

@@ -37,6 +37,7 @@ import win32con
 import win32gui
 
 from tvcgui.core.paths import resource_path, user_data_path
+from tvcgui.features.overlay.window_layer import sync_position
 from tvcgui.runtime import performance as _perf_monitor  # CONTINUO_V29_PERFORMANCE
 
 
@@ -444,7 +445,7 @@ def apply_overlay_style(hwnd: int) -> None:
     win32gui.SetWindowLong(hwnd, win32con.GWL_STYLE, style)
 
     ex = win32gui.GetWindowLong(hwnd, win32con.GWL_EXSTYLE)
-    ex |= win32con.WS_EX_LAYERED
+    ex |= win32con.WS_EX_LAYERED | win32con.WS_EX_NOACTIVATE
     ex &= ~win32con.WS_EX_TOPMOST
     win32gui.SetWindowLong(hwnd, win32con.GWL_EXSTYLE, ex)
 
@@ -468,25 +469,11 @@ def sync_overlay_to_dolphin(dolphin_hwnd: Optional[int], overlay_hwnd: Optional[
     if not is_valid_hwnd(overlay_hwnd):
         return None
 
-    rect = get_client_screen_rect(dolphin_hwnd)
-    if rect is None:
-        return None
-
-    x, y, w, h = rect
     try:
-        win32gui.SetWindowPos(
-            int(overlay_hwnd),
-            win32con.HWND_NOTOPMOST,
-            x,
-            y,
-            w,
-            h,
-            win32con.SWP_NOACTIVATE,
-        )
+        rect = get_client_screen_rect(dolphin_hwnd)
+        return sync_position(win32gui, win32con, dolphin_hwnd, overlay_hwnd, rect)
     except Exception:
         return None
-
-    return w, h
 
 
 @dataclass

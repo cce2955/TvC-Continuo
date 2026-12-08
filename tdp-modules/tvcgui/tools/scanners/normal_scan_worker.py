@@ -108,6 +108,7 @@ class ScanNormalsWorker(threading.Thread):
         self._last_ts = 0.0
         self._busy = False
         self._request_count = 0
+        self._completed_request_count = 0
         self._want_full = False
         self._want_workbench = False
         self._workbench_slot = ""
@@ -172,13 +173,15 @@ class ScanNormalsWorker(threading.Thread):
     def run(self):
         while True:
             self._want.wait()
-            self._want.clear()
             if self._scan_func is None:
+                self._want.clear()
                 continue
 
             try:
                 with self._lock:
+                    self._want.clear()
                     self._busy = True
+                    request_count = self._request_count
                     want_full = bool(self._want_full)
                     want_workbench = bool(self._want_workbench)
                     full_kwargs = dict(self._full_kwargs or {})
@@ -230,6 +233,16 @@ class ScanNormalsWorker(threading.Thread):
                         ) if snapshot is not None else None
                     except Exception:
                         res = None
+                    # A partial fast-path result is not a complete roster.
+                    # In particular an empty row lacks the cache-miss marker
+                    # that the caller needs to schedule an explicit build.
+                    if res is not None and not workbench_slot:
+                        expected = {r.get("slot_label") for r in (snapshot or ())
+                                    if isinstance(r, dict) and r.get("chr_tbl_abs") and r.get("char_id")}
+                        loaded = {r.get("slot_label") for r in res
+                                  if isinstance(r, dict) and r.get("moves")}
+                        if expected - loaded:
+                            res = None
                     if res is None:
                         # Use the selected-slot cache-only path. It refreshes
                         # live table identity in the owning Dolphin process and
@@ -256,6 +269,7 @@ class ScanNormalsWorker(threading.Thread):
                     self._last = res
                     self._last_ts = now
                     self._last_mode = mode
+                    self._completed_request_count = request_count
                     if mode in {"workbench", "full"} and rich is not None:
                         self._rich_generation += 1
                         self._rich_results.append((
@@ -277,9 +291,14 @@ class ScanNormalsWorker(threading.Thread):
                 self._want_full = True
                 self._retain_rich = bool(self._retain_rich and retain_rich)
             elif workbench:
+                # An all-slot request must not be narrowed by a coalesced
+                # single-slot request. Different slots also require all slots.
+                slot = str(workbench_slot or "")
+                if self._want_workbench and self._workbench_slot != slot:
+                    slot = ""
                 self._want_workbench = True
                 self._retain_rich = bool(self._retain_rich and retain_rich)
-                self._workbench_slot = str(workbench_slot or "")
+                self._workbench_slot = slot
             if force_dynamic:
                 if full_scan_kwargs:
                     if self._full_kwargs:
@@ -299,7 +318,12 @@ class ScanNormalsWorker(threading.Thread):
                         self._full_kwargs = normalized
                 else:
                     self._full_kwargs = {}
-        self._want.set()
+            self._want.set()
+            return self._request_count
+
+    def has_pending_work(self):
+        with self._lock:
+            return bool(self._busy or self._want.is_set())
 
     def is_busy(self):
         with self._lock:
@@ -322,3 +346,7 @@ class ScanNormalsWorker(threading.Thread):
     def get_latest(self):
         with self._lock:
             return self._last, self._last_ts
+
+    def get_latest_with_meta(self):
+        with self._lock:
+            return self._last, self._last_ts, self._last_mode, self._completed_request_count

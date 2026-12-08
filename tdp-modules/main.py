@@ -8,6 +8,7 @@ import random
 import subprocess
 import sys
 import threading
+from queue import SimpleQueue
 import traceback
 import zipfile
 from collections import OrderedDict
@@ -1204,6 +1205,12 @@ def legacy_main():
     # slot -> immutable identity requested by the click. This prevents a stale
     # Ryu/Chun cache row from opening after the user loads Jun/Polimar.
     fd_pending_window_targets = {}
+    fd_roster_pending = None
+    fd_roster_requested_at = 0.0
+    fd_roster_notice = ""
+    fd_roster_retries = 0
+    fd_roster_request_id = 0
+    roster_tool_commands = SimpleQueue()
     cancel_mapper_pending = False
     cancel_mapper_dynamic_requested = False
     cancel_lab_pending = False
@@ -1257,6 +1264,98 @@ def legacy_main():
             if _row is not None:
                 rows.append(_row)
         return rows
+
+    roster_slots = ("P1-C1", "P1-C2", "P2-C1", "P2-C2")
+
+    def _roster_names():
+        return {slot: str((render_snap_by_slot.get(slot) or {}).get("name") or "")
+                for slot in roster_slots}
+
+    def _roster_rows():
+        return [row for slot in roster_slots if (row := _fd_live_editable_row(
+            slot, last_workbench_scan_normals, last_scan_normals, render_snap_by_slot)) is not None]
+
+    def _roster_validate(slot, row):
+        # Tk only reads published snapshots; actual edit handlers retain their
+        # native live memory checks. No per-frame scan or Tk gameplay writes.
+        return _fd_live_editable_row(slot, [row], last_scan_normals, render_snap_by_slot) is not None
+
+    def _show_roster_frame_data(*, update_only=False):
+        from tvcgui.features.frame_data.workbench_v3 import open_roster_frame_data_window
+        open_roster_frame_data_window(_roster_rows(), _roster_names(), _roster_validate,
+                                      lambda: roster_tool_commands.put(("frame", None)),
+                                      update_only=update_only, loading=fd_roster_pending,
+                                      notice=fd_roster_notice)
+
+    def _roster_queue_stage(stage, *, ids=()):
+        nonlocal fd_roster_pending, fd_roster_requested_at, fd_roster_notice, fd_roster_request_id
+        fd_roster_pending = stage
+        fd_roster_requested_at = time.monotonic()
+        fd_roster_notice = ""
+        try:
+            if stage in ("preview", "verify"):
+                fd_roster_request_id = scan_worker.request()
+            elif stage == "dynamic":
+                fd_roster_request_id = scan_worker.request(force_dynamic=True, dynamic_char_ids=ids)
+            else:
+                fd_roster_request_id = scan_worker.request(workbench=True)
+        except Exception as exc:
+            fd_roster_pending = None
+            fd_roster_notice = f"Profile request failed: {exc}"
+        _show_roster_frame_data(update_only=True)
+
+    def _request_roster_frame_data():
+        nonlocal fd_roster_pending, fd_roster_notice, fd_roster_retries
+        if fd_roster_pending is not None:
+            _show_roster_frame_data()
+            return
+        fd_roster_retries = 0
+        fd_roster_notice = ""
+        rows = _roster_rows()
+        names = _roster_names()
+        if not any(names.values()):
+            fd_roster_notice = "No live fighters detected. Enter a match, then refresh the roster."
+        elif all(not names[slot] or any(r.get("slot_label") == slot for r in rows)
+                 for slot in roster_slots):
+            pass
+        elif not scan_worker:
+            fd_roster_notice = "Frame Data background worker is unavailable."
+        else:
+            # Always refresh compact identity before an explicit all-roster load.
+            _roster_queue_stage("preview")
+        _show_roster_frame_data()
+
+    def _roster_finish_or_build(stage, result):
+        nonlocal fd_roster_pending, fd_roster_notice
+        if stage == "workbench":
+            ready = {row["slot_label"] for row in _roster_rows()}
+            missing = set()
+            for slot in roster_slots:
+                live = _fd_current_live_binding(slot, last_scan_normals, render_snap_by_slot)
+                if slot in ready or not is_live_proven(live):
+                    continue
+                row = next((r for r in result if r.get("slot_label") == slot), {})
+                if not row.get("moves") or row.get("profile_cache_miss"):
+                    missing.add(int(live["char_id"]))
+            if missing:
+                _roster_queue_stage("dynamic", ids=tuple(sorted(missing)))
+                return
+        fd_roster_pending = None
+        total = sum(bool(n) for n in _roster_names().values())
+        ready = len(_roster_rows())
+        fd_roster_notice = (f"{ready} of {total} live fighter profiles verified. "
+                            "Unverified slots are locked; refresh to retry." if ready < total else "")
+        _show_roster_frame_data(update_only=True)
+
+    def _mission_identity(slot):
+        snap = render_snap_by_slot.get(slot) or {}
+        return (snap.get("base"), snap.get("id"), snap.get("name"))
+
+    def _show_mission_roster():
+        from tvcgui.ui.roster_mission import open_mission_roster
+        identities = {slot: _mission_identity(slot) for slot in roster_slots}
+        open_mission_roster(_roster_names(), mission_mgr.active_slot,
+                            lambda slot: roster_tool_commands.put(("mission", (slot, identities.get(slot)))))
 
     panel_anim            = {}
     anim_queue_after_scan = set()
@@ -2317,15 +2416,33 @@ def legacy_main():
                     except Exception:
                         pass
 
+        # Roster controls are Tk views; all activation runs on the existing main thread.
+        while not roster_tool_commands.empty():
+            _tool, _slot = roster_tool_commands.get_nowait()
+            if _tool == "frame":
+                _request_roster_frame_data()
+            elif _tool == "mission":
+                _slot, _identity = _slot
+                if _slot is None or (_slot in roster_slots and _roster_names().get(_slot)
+                                     and _identity == _mission_identity(_slot)):
+                    _old = mission_mgr.active_slot
+                    if _old != _slot:
+                        if _old:
+                            mission_mgr.toggle_active_slot(_old)
+                        if _slot:
+                            mission_mgr.toggle_active_slot(_slot)
+                        _sync_master_overlay_state()
+                _show_mission_roster()
+
         # Scan worker results. The tiny preview feeds the HUD; the rich
         # workbench snapshot is kept separately so edits always receive live
         # packet addresses rather than the stripped preview rows.
         if scan_worker:
-            res, ts = scan_worker.get_latest()
+            res, ts, _result_mode, _result_request_id = scan_worker.get_latest_with_meta()
             if res is not None and ts > last_scan_time:
                 _preview_signature_before = _normals_preview_signature(last_scan_normals)
                 try:
-                    _mode = scan_worker.last_mode() if hasattr(scan_worker, "last_mode") else "cache"
+                    _mode = _result_mode
                 except Exception:
                     _mode = "cache"
 
@@ -2342,7 +2459,21 @@ def legacy_main():
                     print("[fd profile] background profile chunk completed", flush=True)
 
                 if _mode in {"workbench", "full"}:
-                    last_workbench_scan_normals = res
+                    # Single-slot loads contain empty placeholders for other slots.
+                    # Keep previously verified rows only while their live binding matches.
+                    _old_rich = last_workbench_scan_normals
+                    last_workbench_scan_normals = [
+                        _fd_live_editable_row(slot, res, last_scan_normals, render_snap_by_slot)
+                        or _fd_live_editable_row(slot, _old_rich, last_scan_normals, render_snap_by_slot)
+                        or next((r for r in res if r.get("slot_label") == slot), {"slot_label": slot, "moves": []})
+                        for slot in roster_slots
+                    ]
+                    if _result_request_id >= fd_roster_request_id and fd_roster_pending in ("workbench", "final_workbench") and _mode == "workbench":
+                        _roster_finish_or_build(fd_roster_pending, res)
+                    elif _result_request_id >= fd_roster_request_id and fd_roster_pending == "dynamic" and _mode == "full":
+                        # Reconfirm the table allocation after a dynamic build,
+                        # then load all four saved profiles again.
+                        _roster_queue_stage("verify")
                     if _mode == "full":
                         print("[fd profile] full dynamic profile build completed")
                         # The full scan saves the new profile, but the normals
@@ -2478,6 +2609,11 @@ def legacy_main():
                                 pass
                 else:
                     last_scan_normals = res
+                    if _result_request_id >= fd_roster_request_id and fd_roster_pending in ("preview", "verify"):
+                        _roster_queue_stage("final_workbench" if fd_roster_pending == "verify" else "workbench")
+                    elif _result_request_id >= fd_roster_request_id and fd_roster_pending == "dynamic" and _mode == "full_compact":
+                        # A coalesced auto-build may return only compact data.
+                        _roster_queue_stage("final_workbench")
                     _preview_signature_after = _normals_preview_signature(last_scan_normals)
                     if _preview_signature_after != _preview_signature_before:
                         scan_anim = {"start": now, "dur": SCAN_SLIDE_DURATION}
@@ -2518,6 +2654,19 @@ def legacy_main():
                 # selected above.
                 _sync_runtime_engine_profile_targets(res)
                 last_scan_time = ts
+
+        if fd_roster_pending and scan_worker and time.monotonic() - fd_roster_requested_at > 3.0:
+            if not scan_worker.has_pending_work():
+                # A worker exception or overwritten result must not leave an
+                # infinite loading message. Retry one cache stage, never a build.
+                if fd_roster_pending != "dynamic" and fd_roster_retries < 1:
+                    fd_roster_retries += 1
+                    _roster_queue_stage(fd_roster_pending)
+                else:
+                    fd_roster_notice = ("Profile loading ended without a complete result. "
+                                        "Available fighters are safe to use; refresh to retry the rest.")
+                    fd_roster_pending = None
+                    _show_roster_frame_data(update_only=True)
 
         # CSV export observes every completed rich result through the worker's
         # dedicated queue.  A full profile scan can finish and then be replaced
@@ -3325,8 +3474,16 @@ def legacy_main():
                 debug_scroll_offset = 0
         workspace_motion_frame = workspace_motion.update(active_workspace, workspace_layout, t_ms)
         workspace_left = workspace_layout.left
-        top_ui_reserved = workspace_layout.height
+        _roster_tools = {"Dashboard": ("frame", "mission"), "Balance": ("frame",),
+                         "Training": ("mission",)}.get(active_workspace, ())
+        top_ui_reserved = workspace_layout.height + (34 if _roster_tools else 0)
         content_w = w - workspace_left
+        _roster_rects = {}
+        if _roster_tools:
+            _bw = min(168, max(1, (content_w - 24 - 6*(len(_roster_tools)-1)) // len(_roster_tools)))
+            for _i, _tool in enumerate(_roster_tools):
+                _roster_rects[_tool] = pygame.Rect(workspace_left + 12 + _i*(_bw+6),
+                                                  workspace_layout.height, _bw, 28)
         if h > top_ui_reserved:
             _draw_horizontal_gradient(
                 screen,
@@ -3339,7 +3496,8 @@ def legacy_main():
                 value.x += workspace_left
                 value.y += top_ui_reserved
 
-        workspace_card_tools = workspace_nav.card_tools(active_workspace)
+        workspace_card_tools = tuple(tool for tool in workspace_nav.card_tools(active_workspace)
+                                     if tool not in ("frame", "mission"))
         # Reserve a real third status line beneath Baroque for the live move
         # label and ID. The Quick Assist strip and action buttons live below
         # that line, so each card needs additional height instead of painting
@@ -3530,6 +3688,18 @@ def legacy_main():
                 open_hud_settings(_hud_settings_snapshot())
             except Exception as exc:
                 print(f"[HUD Settings] could not open: {exc!r}", flush=True)
+        for _tool, _rect in _roster_rects.items():
+            _label = "Frame Data" if _tool == "frame" else "Mission Mode"
+            draw_glass_button(screen, _rect, _label, smallfont,
+                              active=(fd_roster_pending is not None if _tool == "frame" else bool(mission_mgr.active_slot)),
+                              hover=_rect.collidepoint(mx_h, my_h), accent=GUI_APP_ACCENT)
+            if (not _ptx_host.visible and not _character_tools_owns_input and mouse_clicked_pos is not None
+                    and _rect.collidepoint(mouse_clicked_pos)):
+                if _tool == "frame":
+                    _request_roster_frame_data()
+                else:
+                    _show_mission_roster()
+                mouse_clicked_pos = mouse_right_clicked_pos = None
         _draw_dock_end = time.perf_counter()
 
         # Panel rects
