@@ -125,6 +125,8 @@ def read_overlay_input_packet(
     fighter_base: int = 0,
     *,
     combo_count: int | None = None,
+    atlas_session=None,
+    action_session=None,
 ) -> dict[str, Any]:
     """Read only the small input packet needed by the in-game overlay."""
     label = str(slot_label or "P1-C1")
@@ -132,6 +134,8 @@ def read_overlay_input_packet(
     if not addr_in_ram(base):
         _ptr_addr, base = _fighter_base(label)
     if not base:
+        if atlas_session is not None: atlas_session.reject(label, "Fighter base unavailable")
+        if action_session is not None: action_session.reject(label, "Fighter base unavailable")
         return {
             "connected": False,
             "slot": label,
@@ -166,21 +170,22 @@ def read_overlay_input_packet(
     # fighters, removing those extra round trips matters far more than copying
     # ~17 KB of local memory. The scalar path remains as a safety fallback.
     # Include the raw +0x44A0 field used by the existing point-active heuristic.
-    realtime_span_end = 0x44A4
-    realtime_span_size = realtime_span_end - OFF_CHAR_ID
+    realtime_span_end = 0x44DC if action_session is not None else 0x44A4
+    bulk_start = 0 if atlas_session is not None or action_session is not None else OFF_CHAR_ID
+    realtime_span_size = realtime_span_end - bulk_start
     try:
-        realtime_blob = rbytes(base + OFF_CHAR_ID, realtime_span_size)
+        realtime_blob = rbytes(base + bulk_start, realtime_span_size)
     except Exception:
         realtime_blob = None
 
     if realtime_blob and len(realtime_blob) >= realtime_span_size:
         def blob_u32(offset: int) -> int:
-            return struct.unpack_from(">I", realtime_blob, int(offset) - OFF_CHAR_ID)[0]
+            return struct.unpack_from(">I", realtime_blob, int(offset) - bulk_start)[0]
 
         char_id = blob_u32(OFF_CHAR_ID)
         current_hp = blob_u32(0x28)
         aux_hp = blob_u32(0x2C)
-        hitbox_mask = sum(1 << i for i, off in enumerate((0x503,0x543,0x583)) if realtime_blob[off-OFF_CHAR_ID] & 3 == 3)
+        hitbox_mask = sum(1 << i for i, off in enumerate((0x503,0x543,0x583)) if realtime_blob[off-bulk_start] & 3 == 3)
         # Team meter is owned by the fixed C1 team bank at +0x4C. It is
         # already inside this same 17 KB fighter snapshot, so exposing it on
         # the realtime lane costs no additional Dolphin/process-memory read.
@@ -260,7 +265,7 @@ def read_overlay_input_packet(
     else:
         combo_count = max(0, int(combo_count or 0))
 
-    return {
+    result = {
         "connected": True,
         "slot": label,
         "base": base,
@@ -290,6 +295,17 @@ def read_overlay_input_packet(
         "released_text": format_button_edges(released),
     }
 
+    if atlas_session is not None:
+        try:
+            atlas_session.observe(label, base, realtime_blob, result)
+        except Exception as exc:
+            atlas_session.reject(label, f"Atlas decode error: {type(exc).__name__}")
+    if action_session is not None:
+        try:
+            action_session.observe(label, base, realtime_blob)
+        except Exception as exc:
+            action_session.reject(label, f"Action decode error: {type(exc).__name__}")
+    return result
 
 
 def read_realtime_action_edge(fighter_base: int) -> dict[str, int]:

@@ -409,6 +409,7 @@ class LeanFrameDataWindow(FDCellEditorsMixin):
         tools = ttk.Menubutton(bar, text="Tools")
         tools.grid(row=0, column=8, padx=(0, 6))
         menu = tk.Menu(tools, tearoff=False)
+        menu.add_command(label="Atlas Move Timeline", command=self._open_atlas_evidence)
         menu.add_command(label="Copy move address", command=self._copy_selected_address)
         menu.add_command(label="Save legacy semantic patch", command=self._save_patch)
         menu.add_command(label="Refresh display", command=self._refresh_selected_display)
@@ -2568,6 +2569,11 @@ class LeanFrameDataWindow(FDCellEditorsMixin):
 
     def _reset_edits(self):
         return self._restore_edits(all_edits=True)
+
+    def _open_atlas_evidence(self):
+        from .atlas_evidence import open_evidence
+        move = self._selected_move or {}
+        open_evidence(self.root, self.target_slot.get("char_name"), move.get("id"))
 
     def _copy_selected_address(self):
         mv = self._selected_move

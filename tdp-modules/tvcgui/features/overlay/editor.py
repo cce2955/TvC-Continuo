@@ -931,7 +931,13 @@ def tick_hud_editor_state(
             controller.observe_quote(snaps, is_win_counter_runtime_active() and not character_select and not unsafe, now_f)
         except Exception as exc:
             controller.record_error("win quote", exc)
-        controller.tick(sys.modules[__name__], active=is_win_counter_runtime_active() and not character_select, unsafe=unsafe)
+        from tvcgui.features.training.win_counter_gate import get_win_counter_runtime_state
+        update, observation = runtime.snapshot()
+        win_gate = get_win_counter_runtime_state()
+        battle_text = controller.battle_text_allowed(update, observation, win_gate,
+                                                      character_select=character_select, unsafe=unsafe)
+        controller.tick(sys.modules[__name__], active=is_win_counter_runtime_active() and not character_select,
+                        unsafe=unsafe, battle_text=battle_text)
     except Exception:
         # The controller records the failure; preserve the existing HUD path.
         pass

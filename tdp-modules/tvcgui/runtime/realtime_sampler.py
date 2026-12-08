@@ -13,6 +13,7 @@ import time
 from typing import Callable
 
 from tvcgui.runtime import input_monitor
+from tvcgui.engine import capture as atlas_capture, action_capture
 from tvcgui.runtime import performance as _perf_monitor  # CONTINUO_V29_PERFORMANCE
 
 
@@ -333,13 +334,21 @@ class RealtimeCombatSampler:
                 combo_count = max(0, int(self._read_combo() or 0))
             except Exception:
                 combo_count = 0
+            atlas = atlas_capture.current()
+            action = action_capture.current()
             for slot_label, base in targets.items():
                 try:
-                    packet = self._read_packet(
-                        slot_label,
-                        base,
-                        combo_count=combo_count,
-                    )
+                    if self._read_packet is input_monitor.read_overlay_input_packet:
+                        a = atlas if atlas is not None and atlas.claim(slot_label) else None
+                        q = action if action is not None and action.claim(slot_label) else None
+                        if q is not None:
+                            packet = self._read_packet(slot_label, base, combo_count=combo_count, atlas_session=a, action_session=q)
+                        elif a is not None:
+                            packet = self._read_packet(slot_label, base, combo_count=combo_count, atlas_session=a)
+                        else:
+                            packet = self._read_packet(slot_label, base, combo_count=combo_count)
+                    else:
+                        packet = self._read_packet(slot_label, base, combo_count=combo_count)
                 except TypeError:
                     try:
                         packet = self._read_packet(slot_label, base)

@@ -157,6 +157,18 @@ def _read_director(io: Any) -> tuple[int | None, int | None]:
         return None, None
 
 
+def _read_native_phase(io: Any = None) -> int | None:
+    """Compatibility adapter for the legacy analysis recorder.
+
+    Preserve the existing director reader's conservative 0..12 phase domain.
+    Unknown, unloading, or inconsistent reads return None, never combat.
+    This helper is read-only and does not advance the shared state engine.
+    """
+    if io is None:
+        from tvcgui.platform import dolphin as io
+    return _read_director(io)[1]
+
+
 def _read_environment(io: Any) -> dict:
     """Read scene, stage, and fighter cues from Dolphin memory."""
     def u32(addr):

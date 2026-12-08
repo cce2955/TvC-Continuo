@@ -690,6 +690,10 @@ class CancelLabWindow:
         self.source_combo = ttk.Combobox(self.route_card, textvariable=self.source_var, values=self.labels, state="readonly", style="CancelLab.TCombobox")
         self.source_combo.grid(row=2, column=1, columnspan=3, sticky="ew", pady=4)
         self.source_combo.bind("<<ComboboxSelected>>", self._on_source_changed)
+        atlas_tools = ttk.Frame(self.hero, style="CancelLab.Card.TFrame")
+        atlas_tools.grid(row=4, column=0, columnspan=2, sticky="w", pady=(6, 0))
+        ttk.Button(atlas_tools, text="Atlas source evidence", command=self._open_atlas_evidence).pack(side="left")
+        ttk.Button(atlas_tools, text="Atlas live route", command=self._open_atlas_route).pack(side="left", padx=6)
 
         ttk.Label(self.route_card, text="Target to add", style="CancelLab.Label.TLabel").grid(row=3, column=0, sticky="w", padx=(0, 8), pady=4)
         self.target_combo = ttk.Combobox(self.route_card, textvariable=self.target_var, values=self.labels, state="readonly", style="CancelLab.TCombobox")
@@ -1554,6 +1558,17 @@ class CancelLabWindow:
             except Exception:
                 pass
         self._sync_mode_text()
+
+    def _open_atlas_evidence(self):
+        from .atlas_evidence import open_evidence
+        move = self._selected_move(self.source_var) or {}
+        open_evidence(self.window, self.char_name, move.get("id"))
+
+    def _open_atlas_route(self):
+        from tvcgui.features.action_inspector.window import open_action_inspector
+        ids = self._selected_ids(show_error=True)
+        if ids is not None:
+            open_action_inspector(self.window, slot=self.slot_label, source=ids[0], target=ids[1])
 
     def _selected_move(self, variable: tk.StringVar) -> dict[str, Any] | None:
         move = self.move_by_label.get(variable.get())

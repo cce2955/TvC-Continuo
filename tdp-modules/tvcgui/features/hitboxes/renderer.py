@@ -35,6 +35,8 @@ from tvcgui.features.combat.move_id_map import lookup_move_name
 from tvcgui.features.hitboxes.camera_projection import GIANTS, MixedProjection, is_mixed_camera
 
 import json as _json
+from tvcgui.engine import hitbox_gate as _atlas_gate
+from tvcgui.engine import projectile_gate as _atlas_projectile
 
 WORLD_Y_OFFSET = -0.7
 GIANT_FALLBACK_REF_CAM_Z = 7.260000228881836
@@ -63,6 +65,63 @@ _ruler_slot_filter = {"P1": True, "P2": True, "P3": True, "P4": True}
 _show_hurtboxes = True
 _hurtbox_view_mode = "clean"
 _hitbox_view_mode = "enhanced"
+# Experimental settings deliberately reset on process restart; no shared config writes.
+_atlas_options = ("Legacy", False, False, False, False, True)
+_viewport_mode = "16:9 fit"
+_show_actor_probes = True
+_viewport_status = "Waiting for render target"
+_atlas_projectile_stats = _atlas_projectile.SpawnStats()
+_atlas_projectile_current = (0,0,0)
+_atlas_status = {}
+_atlas_compare_counts = {}
+_atlas_scene = _atlas_gate.SceneFence()
+
+def _atlas_render_sample(name, base, state_id, char_id, preview, frame, fd, profile, options, compatible):
+    """One wider geometry read in opt-in mode; legacy fallback is explicit."""
+    mode, pending, expired = options[:3]
+    extended = len(options) > 3 and options[3]
+    native = None
+    if mode != "Legacy" and compatible:
+        try:
+            span = _atlas_gate.EXTENDED_SPAN if extended else _atlas_gate.SPAN
+            native = _atlas_gate.decode_line_packet(rbytes(base, span), base, name, char_id)
+            if native is not None and len(native.boxes) != (_atlas_gate.F.CAPACITY if extended else _atlas_gate.LEGACY_COUNT):
+                native = None
+            if native is not None and (native.action & 0xffff) != state_id:
+                native = None
+        except Exception:
+            native = None
+    if native is not None:
+        # Match the original reader's finite-value behavior for comparison.
+        boxes = [(*(v if math.isfinite(v) else 0.0 for v in row[:3]), row[3]) for row in native.boxes[:_atlas_gate.LEGACY_COUNT]]
+    else:
+        boxes = read_hitboxes(base, HITBOX)
+    style = _read_hitbox_view_mode()
+    # Native mode intentionally does not populate legacy preview membership.
+    if native is not None and mode == "Atlas":
+        shapes = native.shapes(pending, expired, ACTIVE_HITBOX_MAX_RENDER_RADIUS, HITBOX_MAX_RENDER_RADIUS)
+        preview.end_action()
+        extras = tuple(row[0] for row in shapes if row[4] and row[0] >= _atlas_gate.LEGACY_COUNT) if extended else None
+        return shapes, (native.phase, "Atlas", native.phase, None, extras)
+    shapes = preview.sample(state_id, frame, bool(fd and fd.active_windows), boxes, name, profile,
+                            live_only=style != "ghost", enhanced=style == "enhanced")
+    if mode == "Legacy": return shapes, None
+    if native is None: return shapes, ("Unavailable", "Legacy fallback", "", None, None)
+    native_indices = {row[0] for row in native.shapes(False, False, ACTIVE_HITBOX_MAX_RENDER_RADIUS, HITBOX_MAX_RENDER_RADIUS) if row[4]}
+    legacy_indices = {row[0] for row in shapes if row[4]}
+    extras = tuple(sorted(i for i in native_indices if i >= _atlas_gate.LEGACY_COUNT)) if extended else None
+    common = tuple(sorted(i for i in native_indices if i < _atlas_gate.LEGACY_COUNT))
+    return shapes, (native.phase, "Compare", native.phase, (tuple(sorted(legacy_indices)), common), extras)
+
+def _record_atlas_status(name, status, options):
+    # Do not publish stale samples after a setting change.
+    if options != _atlas_options or status is None:
+        return
+    _atlas_status[name] = status
+    if options[0] == "Compare":
+        previous = _atlas_compare_counts.get(name, _atlas_gate.ComparisonStats())
+        _atlas_compare_counts[name] = previous.observe(status[3], status[4], status[1] == "Legacy fallback")
+
 _show_range_ruler = False
 # Active-frame samples are retained internally to build the two clean ruler
 # axes. They are no longer a separate on-screen Dynamic/ghost layer.
@@ -1715,6 +1774,7 @@ class ProjectileActorState:
     hit_end_y: float = 0.0
     hit_end_z: float = 0.0
     extent: float = 0.0
+    atlas_eligible: Optional[bool] = None
 
     @property
     def has_sweep(self) -> bool:
@@ -1726,6 +1786,7 @@ class ProjectileActorState:
             return (
                 f"PRJ {self.owner_slot}:0x{self.proj_id:X} "
                 f"{self.anchor_source} @0x{self.actor:08X}"
+                + (" / native eligible" if self.atlas_eligible is True else " / native filtered" if self.atlas_eligible is False else "")
             )
         return f"PRJ {self.owner_slot}:0x{self.proj_id:X}@{self.actor & 0xFFFF:04X}"
 
@@ -2528,7 +2589,7 @@ def read_camera_snapshot(layout: CameraLayout):
         blob = None
     if blob is not None and len(blob) == 0x3C:
         values = [struct.unpack_from(">f", blob, offset)[0] for offset in offsets]
-        return tuple(v if math.isfinite(v) else 0.0 for v in values), struct.unpack_from(">12f", blob, 0x0C)
+        return tuple(values), struct.unpack_from(">12f", blob, 0x0C)
     return (*read_camera_pos(layout), *read_camera_view_affine(layout)), None
 
 
@@ -2717,6 +2778,79 @@ def _legend_window_worker() -> None:
 
     tk.Label(root, text="Dim = move preview   Bright = enabled attack\nEnhanced uses live allocations and short fading historical outlines.", fg="#b8d8f0", bg="#101820", font=("Consolas", 9)).pack(anchor="w", padx=10, pady=(0, 6))
 
+    tk.Label(root, text="Attack activity (experimental Atlas)", fg="#b8d8f0", bg="#101820", font=("Consolas", 10, "bold")).pack(anchor="w", padx=10)
+    atlas_row = tk.Frame(root, bg="#101820"); atlas_row.pack(anchor="w", padx=10, pady=(4,2))
+    atlas_mode = tk.StringVar(root, value=_atlas_options[0])
+    atlas_pending = tk.BooleanVar(root, value=_atlas_options[1])
+    atlas_expired = tk.BooleanVar(root, value=_atlas_options[2])
+    atlas_extended = tk.BooleanVar(root, value=_atlas_options[3])
+    atlas_spawned = tk.BooleanVar(root, value=_atlas_options[4])
+    atlas_strict = tk.BooleanVar(root, value=len(_atlas_options) < 6 or _atlas_options[5])
+    atlas_buttons = {}
+    atlas_diagnostics = []
+    def _refresh_atlas_controls():
+        current = atlas_mode.get()
+        for mode, button in atlas_buttons.items():
+            selected = mode == current
+            button.configure(bg="#2f6f8c" if selected else "#1a2a38",
+                             fg="#ffffff" if selected else "#b8d8f0",
+                             activebackground="#3a83a3" if selected else "#253b4d",
+                             activeforeground="#ffffff", relief="sunken" if selected else "raised")
+        for button in atlas_diagnostics:
+            button.configure(state="normal" if current == "Atlas" else "disabled")
+        extended_button.configure(state="normal" if current != "Legacy" else "disabled")
+        spawned_button.configure(state="normal" if current != "Legacy" else "disabled")
+        strict_button.configure(state="normal" if current == "Atlas" and atlas_spawned.get() else "disabled")
+    def _choose_atlas(mode=None):
+        global _atlas_options, _atlas_scene, _atlas_status, _atlas_compare_counts
+        global _atlas_projectile_stats, _atlas_projectile_current
+        if mode is not None: atlas_mode.set(mode)
+        _atlas_options = (atlas_mode.get(), atlas_pending.get(), atlas_expired.get(), atlas_extended.get(), atlas_spawned.get(), atlas_strict.get())
+        _atlas_projectile_stats = _atlas_projectile.SpawnStats(); _atlas_projectile_current = (0,0,0)
+        _atlas_scene = _atlas_gate.SceneFence(); _atlas_status = {}; _atlas_compare_counts = {}
+        _refresh_atlas_controls()
+    for mode in ("Legacy", "Atlas", "Compare"):
+        button = tk.Button(atlas_row, text=mode, command=lambda m=mode: _choose_atlas(m),
+                           font=("Consolas",10,"bold"), bd=1,padx=10,pady=3,cursor="hand2")
+        button.pack(side="left",padx=(0,5)); atlas_buttons[mode] = button
+    opts = tk.Frame(root,bg="#101820"); opts.pack(anchor="w",padx=10)
+    def _atlas_checkbox(parent, label, var):
+        return tk.Checkbutton(parent,text=label,variable=var,command=_choose_atlas,bg="#101820",fg="#b8d8f0",selectcolor="#101820",activebackground="#101820",activeforeground="#ffffff",disabledforeground="#607080")
+    for label,var in (("Pending allocations",atlas_pending),("Expired allocations",atlas_expired)):
+        button = _atlas_checkbox(opts,label,var); button.pack(side="left"); atlas_diagnostics.append(button)
+    extended_button = _atlas_checkbox(root,"Extended 24 shapes (experimental)",atlas_extended)
+    extended_button.pack(anchor="w",padx=10)
+    spawned_button = _atlas_checkbox(root,"Native linked projectiles (experimental)",atlas_spawned)
+    spawned_button.pack(anchor="w",padx=10)
+    strict_button = _atlas_checkbox(root,"Verified projectile shapes only (Atlas)",atlas_strict)
+    strict_button.pack(anchor="w",padx=10)
+    _refresh_atlas_controls()
+    tk.Label(root,text="Compare: common shapes 0–2; extras 3–23 reported separately.\nActive = either common mask nonempty; counts are samples, not attacks.\nPending/expired: fighter allocations only (not Trail/Ghost).\nVerified only: hides estimated and unverified projectile shapes.\nDisable it to restore fallback; Compare stays Legacy.",fg="#b8d8f0",bg="#101820",justify="left",font=("Consolas",9)).pack(anchor="w",padx=10)
+    atlas_text=tk.Label(root,text="Legacy activity",fg="#b8d8f0",bg="#101820",justify="left",font=("Consolas",9)); atlas_text.pack(anchor="w",padx=10,pady=(2,6))
+
+    viewport_row = tk.Frame(root, bg="#101820"); viewport_row.pack(anchor="w", padx=10, pady=(2, 4))
+    tk.Label(viewport_row, text="Viewport", fg="#b8d8f0", bg="#101820", font=("Consolas", 9)).pack(side="left", padx=(0, 6))
+    viewport_var = tk.StringVar(root, value=_viewport_mode)
+    viewport_buttons = {}
+    def _choose_viewport(mode):
+        global _viewport_mode
+        _viewport_mode = mode
+        viewport_var.set(mode)
+        for key, button in viewport_buttons.items():
+            button.configure(bg="#2f6f8c" if key == mode else "#1a2a38", fg="#ffffff" if key == mode else "#b8d8f0")
+    for mode in ("16:9 fit", "4:3 fit", "Full client"):
+        button = tk.Button(viewport_row, text=mode, command=lambda m=mode: _choose_viewport(m), font=("Consolas", 9), bd=1)
+        button.pack(side="left", padx=(0, 4)); viewport_buttons[mode] = button
+    _choose_viewport(_viewport_mode)
+    viewport_text = tk.Label(root, text=_viewport_status, fg="#b8d8f0", bg="#101820", font=("Consolas", 9))
+    viewport_text.pack(anchor="w", padx=10)
+    probes_var = tk.BooleanVar(root, value=_show_actor_probes)
+    def _choose_probes():
+        global _show_actor_probes
+        _show_actor_probes = probes_var.get()
+    tk.Checkbutton(root, text="Show estimated projectile actor probes", variable=probes_var, command=_choose_probes,
+                   bg="#101820", fg="#b8d8f0", selectcolor="#101820", activebackground="#101820", activeforeground="#ffffff").pack(anchor="w", padx=10, pady=(0, 4))
+
     # Ruler visibility and source-slot filters live in the main command dock.
     # The legend stays read-only for range state so two separate buttons cannot
     # appear to compete for the same persisted toggle.
@@ -2804,6 +2938,39 @@ def _legend_window_worker() -> None:
             _refresh_mode_buttons()
         except Exception:
             pass
+        if _atlas_options[0] == "Legacy":
+            atlas_text.configure(text="Legacy activity",fg="#b8d8f0")
+        else:
+            statuses = _atlas_status.copy()
+            lines=[]; mismatch=False
+            for slot in _atlas_gate.SLOTS:
+                status = statuses.get(slot)
+                stats = _atlas_compare_counts.get(slot)
+                if status is None and stats is None: continue
+                line = f"{_atlas_gate.SLOTS[slot]}: "
+                if status is None:
+                    line += "Not sampled now"
+                else:
+                    phase, source, _, masks, extras = status
+                    line += f"{phase} / {source}"
+                    if masks is not None:
+                        unequal=masks[0]!=masks[1]; mismatch |= unequal
+                        line += f" L:{masks[0]} A:{masks[1]}" + (" DIFFER" if unequal else "")
+                    if extras is not None:
+                        line += f"\n  Extra active: {','.join(map(str,extras)) or 'none'}"
+                if stats is not None:
+                    mismatch |= stats.different > 0
+                    line += f"\n  All {stats.different}/{stats.total} differ | Active {stats.active_different}/{stats.active} | Fallback {stats.fallback}"
+                    if stats.extended:
+                        line += f"\n  Extra: {stats.extra_active}/{stats.extended} samples | Peak {stats.extra_max}"
+                lines.append(line)
+            if _atlas_options[4]:
+                ps = _atlas_projectile_stats
+                active, filtered, probes = _atlas_projectile_current
+                lines.append(f"Spawned: {active} eligible | {filtered} filtered | {probes} actor probes")
+                lines.append(f"  Linked observations {ps.objects} | Filtered {ps.filtered}/{ps.allocated} | Fallback {ps.fallback}")
+            atlas_text.configure(text="\n".join(lines) or "Waiting for visible fighter packets",fg="#ffbd72" if mismatch else "#b8d8f0")
+        viewport_text.configure(text=_viewport_status)
         root.after(200, _sync_visibility)
 
     root.withdraw()
@@ -2908,6 +3075,24 @@ def _read_live_invuln_frames(slot_base: int) -> int:
 # Overlay
 # ----------------------------
 
+def _fit_game_viewport(w, h, mode):
+    """Centered aspect fit; client dimensions are physical render pixels."""
+    w, h = max(1, int(w)), max(1, int(h))
+    ratio = {"16:9 fit": (16, 9), "4:3 fit": (4, 3)}.get(mode)
+    if ratio is None:
+        return (0, 0, w, h)
+    a, b = ratio
+    if w * b > h * a:
+        vw, vh = max(1, round(h * a / b)), h
+    else:
+        vw, vh = w, max(1, round(w * b / a))
+    return ((w-vw)//2, (h-vh)//2, vw, vh)
+
+
+def _valid_camera_frame(frame):
+    return len(frame) >= 3 and all(math.isfinite(v) for v in frame[:3]) and abs(frame[2]) > 0.0001
+
+
 class Overlay:
     def __init__(self, cfg: DisplayConfig):
         self.cfg = cfg
@@ -2941,12 +3126,8 @@ class Overlay:
         self.font_small: Optional[pygame.font.Font] = None
         self.font_hud: Optional[pygame.font.Font] = None
         self.debug_axes = cfg.show_debug_axes
-        self.viewport_scale = self.h / 720.0
-        self.aspect_ratio = self.w / float(self.h)
-        self.base_aspect = 4.0 / 3.0
-        self.x_aspect_scale = self.base_aspect / self.aspect_ratio
-        self.window_aspect = self.w / float(self.h)
-        self.stretch_factor = self.window_aspect / self.base_aspect
+        self._viewport_key = None
+        self._set_viewport()
 
         self.frame_index = 0
         self.hitbox_spawn_start: Dict[str, int] = {}
@@ -2974,20 +3155,30 @@ class Overlay:
     def on_resize(self, w: int, h: int):
         if w <= 0 or h <= 0:
             return
-        if w == self.w and h == self.h:
-            return
+        changed = (w, h) != (self.w, self.h)
         self.w, self.h = w, h
         # In the main compositor, the caller owns the display and draw target.
-        if self._owns_display:
+        if changed and self._owns_display:
             self.screen = pygame.display.set_mode((w, h), pygame.SRCALPHA)
-        self.viewport_scale = h / 720.0
-        self.aspect_ratio = w / float(h)
+        self._set_viewport()
+
+    def _set_viewport(self):
+        global _viewport_status
+        key = (self.w, self.h, _viewport_mode)
+        if key == self._viewport_key:
+            return
+        self._viewport_key = key
+        self.viewport = _fit_game_viewport(*key)
+        x, y, vw, vh = self.viewport
+        self.viewport_scale = vh / 720.0
+        self.aspect_ratio = vw / float(vh)
         self.base_aspect = 4.0 / 3.0
         self.x_aspect_scale = self.base_aspect / self.aspect_ratio
-        self.cx = int(w * 0.5)
-        self.cy = int(h * 0.5)
-        self.window_aspect = w / float(h)
+        self.cx = int(x + vw * 0.5)
+        self.cy = int(y + vh * 0.5 + self.cfg.center_y_offset_px * self.viewport_scale)
+        self.window_aspect = self.aspect_ratio
         self.stretch_factor = self.window_aspect / self.base_aspect
+        _viewport_status = f"Client {self.w}x{self.h} | Game {vw}x{vh} @ {x},{y}"
 
     def set_camera_view_affine(
         self,
@@ -3046,6 +3237,8 @@ class Overlay:
         self.mixed_projection = MixedProjection.from_view(matrix, self.cam_z) if self.mixed_camera else None
 
     def world_to_screen(self, world_x: float, world_y: float, world_z: float):
+        if not all(math.isfinite(v) for v in (world_x, world_y, world_z, self.cam_x, self.cam_y, self.cam_z)) or abs(self.cam_z) <= 0.0001:
+            return -100000, -100000, 1.0, 0.0
         # Both fighters (and all projectile / ruler layers) use the same camera
         # in mixed matches. Do not modify the known-good human-only path.
         if self.mixed_projection is not None:
@@ -3091,7 +3284,7 @@ class Overlay:
 
         sy = self.cy - (projected_y * zoom_scale)
         if abs(self.cam_z) >= GIANT_CAMERA_Z_THRESHOLD:
-            sy += GIANT_Y_SCREEN_OFFSET
+            sy += GIANT_Y_SCREEN_OFFSET * self.viewport_scale
         return int(sx), int(sy), 1.0, zoom_scale
 
     def clear(self):
@@ -3132,7 +3325,8 @@ class Overlay:
         # This also removes partial circles that were being clipped at screen edges
         # for fighters parked at ±30 in assist standby.
         margin = max(72, rpx + 28)
-        if (sx + rpx) < -margin or (sx - rpx) > (self.w + margin) or (sy + rpx) < -margin or (sy - rpx) > (self.h + margin):
+        vx, vy, vw, vh = self.viewport
+        if (sx + rpx) < vx-margin or (sx - rpx) > (vx+vw+margin) or (sy + rpx) < vy-margin or (sy - rpx) > (vy+vh+margin):
             return None
         return sx, sy, rpx
 
@@ -3889,15 +4083,21 @@ class Overlay:
             _draw_attack_box(self.screen, bounds, color, True)
         elif sweep_x is not None and sweep_y is not None:
             try:
-                ex, ey, _depth_e, _focal_e = self.world_to_screen(x, y, z)
-                bx, by, _depth_b, _focal_b = self.world_to_screen(sweep_x, sweep_y, sweep_z or z)
-                width = max(2, min(180, int(rpx * 2)))
+                ex, ey = sx, sy
+                bx, by, _depth_b, _focal_b = self.world_to_screen(sweep_x, sweep_y, z if sweep_z is None else sweep_z)
+                if _focal_b <= 0 or _depth_b <= 0 or abs(bx-ex) > max(4096, self.w*4) or abs(by-ey) > max(4096, self.h*4):
+                    return
+                width = max(2, int(rpx * 2))
                 pad = max(12, rpx + 10)
                 min_x = min(bx, ex) - pad
                 min_y = min(by, ey) - pad
                 max_x = max(bx, ex) + pad
                 max_y = max(by, ey) + pad
-                surf = pygame.Surface((max(1, max_x - min_x), max(1, max_y - min_y)), pygame.SRCALPHA)
+                bounds = pygame.Rect(min_x, min_y, max_x-min_x, max_y-min_y).clip(self.screen.get_clip())
+                if not bounds.width or not bounds.height:
+                    return
+                min_x, min_y = bounds.topleft
+                surf = pygame.Surface(bounds.size, pygame.SRCALPHA)
                 p0 = (bx - min_x, by - min_y)
                 p1 = (ex - min_x, ey - min_y)
                 cap = max(1, width // 2)
@@ -3921,19 +4121,22 @@ class Overlay:
         else:
             pad = 12
             size = rpx * 2 + pad * 2
-            surf = pygame.Surface((size, size), pygame.SRCALPHA)
-            cx = cy = rpx + pad
+            bounds = pygame.Rect(sx-rpx-pad, sy-rpx-pad, size, size).clip(self.screen.get_clip())
+            if not bounds.width or not bounds.height:
+                return
+            surf = pygame.Surface(bounds.size, pygame.SRCALPHA)
+            cx, cy = sx-bounds.x, sy-bounds.y
             pygame.draw.circle(surf, (*dark, 180), (cx, cy), rpx + 4, 4)
             pygame.draw.circle(surf, (r_c, g_c, b_c, 40), (cx, cy), rpx)
             pygame.draw.circle(surf, (r_c, g_c, b_c, 230), (cx, cy), rpx + 1, 2)
             pygame.draw.circle(surf, (*glass, 145), (cx, cy), max(1, rpx - 2), 1)
             pygame.draw.circle(surf, (r_c, g_c, b_c, 25), (cx, cy), rpx + 7, 1)
-            self.screen.blit(surf, (sx - rpx - pad, sy - rpx - pad))
+            self.screen.blit(surf, bounds.topleft)
 
         # Root marker remains subtle and lane-colored.
         if root_x is not None and root_y is not None:
             try:
-                rx, ry, _d, _f = self.world_to_screen(root_x, root_y, root_z or z)
+                rx, ry, _d, _f = self.world_to_screen(root_x, root_y, z if root_z is None else root_z)
                 d = 4
                 pygame.draw.line(self.screen, (r_c, g_c, b_c), (rx - d, ry), (rx + d, ry), 1)
                 pygame.draw.line(self.screen, (r_c, g_c, b_c), (rx, ry - d), (rx, ry + d), 1)
@@ -3942,7 +4145,7 @@ class Overlay:
 
         if contact_valid and contact_x is not None and contact_y is not None:
             try:
-                cx, cy, _d, _f = self.world_to_screen(contact_x, contact_y, contact_z or z)
+                cx, cy, _d, _f = self.world_to_screen(contact_x, contact_y, z if contact_z is None else contact_z)
                 d = max(5, min(10, rpx // 2))
                 contact_col = (230, 248, 255)
                 pygame.draw.polygon(
@@ -7134,6 +7337,9 @@ class HitboxRenderer:
         return None, False
 
     def update(self, dt: float, control=None) -> None:
+        global _atlas_status, _atlas_projectile_current
+        _atlas_status = {}
+        _atlas_projectile_current = (0,0,0)
         hitboxes_on = self._hitboxes_enabled(control)
         hurtboxes_on = self._hurtboxes_enabled(control)
         ruler_on = _range_ruler_enabled()
@@ -7177,7 +7383,7 @@ class HitboxRenderer:
         if hitboxes_on:
             # Read projectile actors every overlay update so the drawn volume
             # tracks fast projectiles frame-for-frame.
-            self.cached_projectiles = read_projectile_hitboxes()
+            self.cached_projectiles = read_projectile_hitboxes(atlas_options=_atlas_options)
         else:
             self.cached_projectiles = []
             self._hitbox_ghost_frames.clear()
@@ -7234,6 +7440,12 @@ class HitboxRenderer:
 
         # Fighter attacks are sampled last so the cached attack geometry is as
         # close as possible to the camera snapshot taken at draw time.
+        atlas_options = _atlas_options
+        atlas_compatible = hitboxes_on and atlas_options[0] != "Legacy" and _atlas_scene.check(rbytes,time.monotonic())
+        if getattr(self, "_last_atlas_options", ("Legacy", False, False, False)) != atlas_options:
+            self._hitbox_ghost_frames.clear()
+            for preview in self.attack_previews.values(): preview.end_action()
+            self._last_atlas_options = atlas_options
         if hitboxes_on:
             for name, base in SLOT_BASES.items():
                 try:
@@ -7246,15 +7458,24 @@ class HitboxRenderer:
                     if state_id == 0xffff or slot_passive_override(name, state_id):
                         preview.end_action()
                         continue
-                    boxes = read_hitboxes(base, HITBOX)
-                    # Keep geometry and phase tied to the same action across update/draw.
-                    frame = read_action_frame(base)
-                    if decode_state_id(read_state_raw(base)) != state_id:
-                        preview.end_action()
-                        continue
-                    fd = lookup_frame_data(self.fd_by_slot, name, state_id)
-                    profile = self._range_profiles["attacks"].get(f"{self.last_char_ids[name]}:{state_id}")
-                    shapes = preview.sample(state_id, frame, bool(fd and fd.active_windows), boxes, name, profile, live_only=_read_hitbox_view_mode() != "ghost", enhanced=_read_hitbox_view_mode()=="enhanced")
+                    if atlas_options[0] == "Legacy":
+                        boxes = read_hitboxes(base, HITBOX)
+                        frame = read_action_frame(base)
+                        if decode_state_id(read_state_raw(base)) != state_id:
+                            preview.end_action()
+                            continue
+                        fd = lookup_frame_data(self.fd_by_slot, name, state_id)
+                        profile = self._range_profiles["attacks"].get(f"{self.last_char_ids[name]}:{state_id}")
+                        shapes = preview.sample(state_id, frame, bool(fd and fd.active_windows), boxes, name, profile, live_only=_read_hitbox_view_mode() != "ghost", enhanced=_read_hitbox_view_mode()=="enhanced")
+                    else:
+                        frame = read_action_frame(base)
+                        fd = lookup_frame_data(self.fd_by_slot, name, state_id)
+                        profile = self._range_profiles["attacks"].get(f"{self.last_char_ids[name]}:{state_id}")
+                        shapes, status = _atlas_render_sample(name,base,state_id,self.last_char_ids[name],preview,frame,fd,profile,atlas_options,atlas_compatible)
+                        if decode_state_id(read_state_raw(base)) != state_id:
+                            preview.end_action()
+                            continue
+                        _record_atlas_status(name, status, atlas_options)
                     self.sampled_attacks[name] = (fd, frame, shapes)
                     counts[name] = sum(active for _, _, _, _, active in shapes)
                 except Exception as slot_exc:
@@ -7284,12 +7505,24 @@ class HitboxRenderer:
         if not (hitboxes_on or hurtboxes_on or ruler_on):
             return
 
+        # Capture options in this draw scope; update() is a different method.
+        atlas_options = _atlas_options
         camera_frame, camera_matrix = read_camera_snapshot(CAMERA)
-
+        if not _valid_camera_frame(camera_frame):
+            return
         ov = self.overlay
         ov.screen = screen
         ov.on_resize(screen.get_width(), screen.get_height())
         _configure_overlay_camera(ov, camera_frame, camera_matrix, self.last_char_ids, self.cached_hurtboxes, self.sampled_attacks)
+        prior_clip = screen.get_clip()
+        screen.set_clip(prior_clip.clip(pygame.Rect(ov.viewport)))
+        try:
+            self._draw_layers(screen, control, atlas_options, hitboxes_on, hurtboxes_on, ruler_on, ov)
+        finally:
+            # Other compositor layers must not inherit the geometry clip.
+            screen.set_clip(prior_clip)
+
+    def _draw_layers(self, screen, control, atlas_options, hitboxes_on, hurtboxes_on, ruler_on, ov):
 
         slot_filter = _read_slot_filter()
         hurt_filter = _read_hurtbox_filter()
@@ -7712,11 +7945,19 @@ class HitboxRenderer:
                     action_frame,
                     bool(drawable_boxes),
                 )
+                atlas_status = _atlas_status.get(name)
+                atlas_native = atlas_status is not None and atlas_status[1] == "Atlas"
+                if atlas_native:
+                    chip_text, chip_active = atlas_status[2], any(box[4] for box in drawable_boxes)
                 group_bounds: Optional[List[int]] = None
 
                 for i, x, y, r, is_active in drawable_boxes:
                     base_color = palette[i % len(palette)]
                     draw_color = base_color if is_active else _dim_hitbox_color(base_color)
+                    if atlas_native and not is_active:
+                        draw_color = (225,179,75) if atlas_status[2] == "Pending" else (112,128,148)
+                    if atlas_status is not None and atlas_status[3] is not None and i in set(atlas_status[3][0]).symmetric_difference(atlas_status[3][1]):
+                        draw_color = (255,110,210)
                     label = f"{name}[{i}]"
                     if debug_labels and fd is not None and action_frame is not None:
                         label = f"{name}[{i}] f={action_frame}/{fd.active_text()}"
@@ -7769,6 +8010,8 @@ class HitboxRenderer:
                 color = PROJ_COLORS.get(proj.owner_slot, COL_PROJ)
                 if range_ruler_on:
                     ruler_attack_shapes.append((proj.owner_slot, float(proj.x), float(proj.y + PROJECTILE_Y_OFFSET), float(proj.z), float(proj.radius)))
+                if not _atlas_projectile_visible(proj, atlas_options) or not _projectile_probe_visible(proj):
+                    continue
                 current_ghost_frame.append((float(proj.x), float(proj.y + PROJECTILE_Y_OFFSET), float(proj.z), float(proj.radius), tuple(color[:3])))
                 if hitbox_view_mode != "ghost":
                     ov.draw_projectile_hitbox(
@@ -8442,12 +8685,19 @@ def _linked_shape_point(
     matrix_ptr = int(rd32(record + matrix_off) or 0) & 0xFFFFFFFF
     if not (0x90000000 <= matrix_ptr < 0x94000000):
         return None
-    lx = _rf(record + coord_off)
-    ly = _rf(record + coord_off + 4)
-    lz = _rf(record + coord_off + 8)
+    local_blob = _overlay_span(record + coord_off, 12)
+    if local_blob is None:
+        return None
+    lx, ly, lz = struct.unpack(">3f", local_blob)
     if not all(math.isfinite(v) and abs(v) < 100.0 for v in (lx, ly, lz)):
         return None
-    point = _matrix_transform_point(matrix_ptr, lx, ly, lz)
+    # A failed/zero-filled attachment must not manufacture a world-origin box.
+    values = _overlay_matrix_values(matrix_ptr)
+    if values is None or not all(math.isfinite(v) for v in values):
+        return None
+    if any(sum(v*v for v in values[i:i+3]) < 1e-8 for i in (0, 4, 8)):
+        return None
+    point = _matrix_transform_point(matrix_ptr, lx, ly, lz, values=values)
     if not all(math.isfinite(v) and abs(v) < 40.0 for v in point):
         return None
     return point
@@ -8456,15 +8706,26 @@ def _linked_shape_point(
 def _read_linked_collider_object(
     linked: int,
     actor: int = 0,
+    native_owner: int = 0,
+    observations=None,
 ) -> List[ProjectileActorState]:
-    """Decode confirmed sphere, line, and box records from one linked object."""
+    """Legacy geometry plus opt-in native eligibility from matched actor."""
     linked = int(linked or 0) & 0xFFFFFFFF
     actor = int(actor or 0) & 0xFFFFFFFF
     if not (0x90000000 <= linked < 0x94000000):
         return []
 
-    header = _overlay_span(linked + LINKED_COLLIDER_OFF_TYPE,
-                           LINKED_COLLIDER_OFF_COUNT - LINKED_COLLIDER_OFF_TYPE + 4)
+    packet = None
+    native_flags = None
+    full_header = None
+    if native_owner:
+        full_header = _overlay_span(linked + _atlas_projectile.HEADER_OFFSET, _atlas_projectile.HEADER_SIZE)
+        packet = _atlas_projectile.decode_header(full_header, linked, native_owner)
+        if packet is not None:
+            native_flags = packet.eligibility(_overlay_span(packet.shape_ptr, packet.count * _atlas_projectile.STRIDES[packet.geometry_type]))
+    header = (full_header[LINKED_COLLIDER_OFF_TYPE-_atlas_projectile.HEADER_OFFSET:] if full_header is not None else
+              _overlay_span(linked + LINKED_COLLIDER_OFF_TYPE,
+                            LINKED_COLLIDER_OFF_COUNT - LINKED_COLLIDER_OFF_TYPE + 4))
     if header is not None:
         collider_type = struct.unpack_from(">I", header, 0)[0]
         shapes = struct.unpack_from(">I", header, LINKED_COLLIDER_OFF_SHAPES - LINKED_COLLIDER_OFF_TYPE)[0]
@@ -8478,12 +8739,11 @@ def _read_linked_collider_object(
         LINKED_COLLIDER_TYPE_LINE: LINKED_LINE_STRIDE,
         LINKED_COLLIDER_TYPE_BOX: LINKED_BOX_STRIDE,
     }.get(collider_type)
-    if stride is None or not (0x90000000 <= shapes < 0x94000000):
-        return []
-    if not (1 <= count <= LINKED_COLLIDER_MAX_SHAPES):
+    if stride is None or not (0x90000000 <= shapes < 0x94000000) or not (1 <= count <= LINKED_COLLIDER_MAX_SHAPES):
+        if observations is not None and native_owner: observations.append(None)
         return []
 
-    owner_target = _overlay_span(linked + 0x30, 8)
+    owner_target = full_header[:8] if full_header is not None else _overlay_span(linked + 0x30, 8)
     if owner_target is not None:
         owner, target_ptr = struct.unpack(">II", owner_target)
     else:
@@ -8502,7 +8762,7 @@ def _read_linked_collider_object(
     out: List[ProjectileActorState] = []
     for index in range(count):
         record = shapes + index * stride
-        flags = int(rd32(record) or 0) & 0xFFFFFFFF
+        flags = native_flags[index][0] if native_flags is not None else int(rd32(record) or 0) & 0xFFFFFFFF
         if (flags & 1) == 0:
             continue
 
@@ -8575,11 +8835,14 @@ def _read_linked_collider_object(
             hit_start_x=start[0], hit_start_y=start[1], hit_start_z=start[2],
             hit_end_x=end[0], hit_end_y=end[1], hit_end_z=end[2],
             extent=math.dist(start, end),
+            atlas_eligible=native_flags[index][1] if native_flags is not None else None,
         ))
+    if observations is not None and (native_owner or out):
+        observations.append(native_flags)
     return out
 
 
-def _read_all_linked_collision_objects() -> List[ProjectileActorState]:
+def _read_all_linked_collision_objects(native_actors=None, observations=None) -> List[ProjectileActorState]:
     """Read the additive explosion and super-collider pool."""
     out: List[ProjectileActorState] = []
     seen = set()
@@ -8587,7 +8850,13 @@ def _read_all_linked_collision_objects() -> List[ProjectileActorState]:
         for index in range(LINKED_COLLIDER_POOL_COUNT):
             linked = pool_base + index * LINKED_COLLIDER_POOL_STRIDE
             actor = linked + LINKED_COLLIDER_TO_ACTOR_DELTA
-            for shape in _read_linked_collider_object(linked, actor):
+            matched = native_actors.get(linked) if native_actors is not None else None
+            # Do not change legacy ownership attribution, even in Compare.
+            if observations is None:
+                linked_shapes = _read_linked_collider_object(linked, actor)
+            else:
+                linked_shapes = _read_linked_collider_object(linked, actor, matched.owner if matched else 0, observations)
+            for shape in linked_shapes:
                 key = (
                     shape.linked_record,
                     shape.anchor_source,
@@ -8614,9 +8883,12 @@ def _read_projectile_actor(actor: int) -> Optional[ProjectileActorState]:
     if proj_id <= 0 or proj_id > 0xFFFF:
         return None
 
-    root_x = _rf(actor + ACTOR_OFF_X)
-    root_y = _rf(actor + ACTOR_OFF_Y)
-    root_z = _rf(actor + ACTOR_OFF_Z)
+    # Do not coerce a failed position read to world origin. A real zero
+    # position in the actor table is still possible, so retain valid bytes.
+    root_values = [rd32(actor + off) for off in (ACTOR_OFF_X, ACTOR_OFF_Y, ACTOR_OFF_Z)]
+    if any(v is None for v in root_values):
+        return None
+    root_x, root_y, root_z = (struct.unpack(">f", struct.pack(">I", v & 0xffffffff))[0] for v in root_values)
     if not _sane_projectile_world_point(root_x, root_y, root_z):
         return None
 
@@ -8715,14 +8987,31 @@ def _read_projectile_actor(actor: int) -> Optional[ProjectileActorState]:
         extent=extent,
     )
 
-def read_projectile_hitboxes(slot_filter: Optional[Dict[str, bool]] = None) -> List[ProjectileActorState]:
+def _projectile_probe_visible(proj):
+    return _show_actor_probes or proj.anchor_source.startswith("LINK-")
+
+
+def _atlas_projectile_visible(proj, options):
+    native = len(options)>4 and options[4] and options[0]=="Atlas"
+    if native and len(options)>5 and options[5]:
+        return proj.atlas_eligible is True and proj.anchor_source.startswith("LINK-")
+    return not (native and proj.atlas_eligible is False)
+
+
+def read_projectile_hitboxes(slot_filter: Optional[Dict[str, bool]] = None, *, atlas_options=None) -> List[ProjectileActorState]:
     """Return original projectiles plus additive explosion and super colliders.
 
     Fighter physical hitboxes remain entirely inside ``read_hitboxes()``. The
     original actor projectile reader is preserved, and confirmed linked shapes
     are appended as a separate third lane.
     """
+    global _atlas_projectile_stats, _atlas_projectile_current
     result: List[ProjectileActorState] = []
+    enabled = bool(atlas_options and len(atlas_options)>4 and atlas_options[4] and atlas_options[0]!="Legacy")
+    compatible = enabled and _atlas_scene.check(rbytes,time.monotonic())
+    native_actors = {} if compatible else None
+    observations = [] if enabled else None
+    ambiguous = set()
 
     # Original projectile lane, unchanged.
     for actor in get_projectile_actors():
@@ -8732,13 +9021,27 @@ def read_projectile_hitboxes(slot_filter: Optional[Dict[str, bool]] = None) -> L
         if slot_filter is not None and not slot_filter.get(proj.owner_slot, True):
             continue
         result.append(proj)
+        if native_actors is not None and proj.linked_record:
+            if proj.linked_record in native_actors:
+                ambiguous.add(proj.linked_record)
+            native_actors[proj.linked_record] = proj
+    if native_actors is not None:
+        for linked in ambiguous: native_actors.pop(linked,None)
 
     # Additive explosion/super lane.
-    for shape in _read_all_linked_collision_objects():
+    shapes = (_read_all_linked_collision_objects(native_actors, observations) if enabled else _read_all_linked_collision_objects())
+    for shape in shapes:
         if slot_filter is not None and not slot_filter.get(shape.owner_slot, True):
             continue
         result.append(shape)
-
+    if enabled and atlas_options == _atlas_options:
+        stats = _atlas_projectile_stats
+        for flags in observations: stats = stats.observe(flags)
+        if atlas_options == _atlas_options:
+            _atlas_projectile_stats = stats
+            _atlas_projectile_current = (sum(p.atlas_eligible is True for p in result),
+                                         sum(p.atlas_eligible is False for p in result),
+                                         sum(not p.anchor_source.startswith("LINK-") for p in result))
     return result
 
 
@@ -8848,6 +9151,12 @@ def main():
                 fd_by_slot = build_frame_data_cache()
 
             camera_frame, camera_matrix = read_camera_snapshot(CAMERA)
+            if USE_LIVE_CAMERA and not _valid_camera_frame(camera_frame):
+                overlay.screen.set_clip(None)
+                overlay.clear()
+                overlay.present()
+                clock.tick(DISPLAY.fps)
+                continue
             if USE_LIVE_CAMERA:
                 _configure_overlay_camera(overlay, camera_frame, camera_matrix, _last_char_ids)
 
@@ -8856,10 +9165,16 @@ def main():
             if pygame.time.get_ticks() % 2 == 0:
                 update_projectile_nodes(node_tracker)
 
+            overlay.screen.set_clip(None)
             overlay.clear()
+            overlay.screen.set_clip(pygame.Rect(overlay.viewport))
             overlay.draw_debug_axes()
 
             counts = {}
+            global _atlas_status
+            _atlas_status = {}
+            atlas_options = _atlas_options
+            atlas_compatible = atlas_options[0] != "Legacy" and _atlas_scene.check(rbytes,time.monotonic())
 
             for name, base in SLOT_BASES.items():
                 try:
@@ -8894,18 +9209,33 @@ def main():
                         counts[name] = 0
                         continue
 
-                    boxes = read_hitboxes(base, HITBOX)
-                    frame = read_action_frame(base)
-                    if read_state_id(base) != state_id:
-                        preview.end_action()
-                        continue
-                    fd = lookup_frame_data(fd_by_slot, name, state_id)
-                    profile = attack_profiles.get(f"{char_id}:{state_id}")
-                    shapes = preview.sample(state_id, frame, bool(fd and fd.active_windows), boxes, name, profile, live_only=_read_hitbox_view_mode() != "ghost", enhanced=_read_hitbox_view_mode()=="enhanced")
+                    if atlas_options[0] == "Legacy":
+                        boxes = read_hitboxes(base, HITBOX)
+                        frame = read_action_frame(base)
+                        if read_state_id(base) != state_id:
+                            preview.end_action()
+                            continue
+                        fd = lookup_frame_data(fd_by_slot, name, state_id)
+                        profile = attack_profiles.get(f"{char_id}:{state_id}")
+                        shapes = preview.sample(state_id, frame, bool(fd and fd.active_windows), boxes, name, profile, live_only=_read_hitbox_view_mode() != "ghost", enhanced=_read_hitbox_view_mode()=="enhanced")
+                    else:
+                        frame = read_action_frame(base)
+                        fd = lookup_frame_data(fd_by_slot, name, state_id)
+                        profile = attack_profiles.get(f"{char_id}:{state_id}")
+                        shapes,status = _atlas_render_sample(name,base,state_id,char_id,preview,frame,fd,profile,atlas_options,atlas_compatible)
+                        if read_state_id(base) != state_id:
+                            preview.end_action()
+                            continue
+                        _record_atlas_status(name, status, atlas_options)
                     for i, x, y, r, is_active in shapes:
                         color = palette[i % len(palette)]
-                        overlay.draw_hitbox(x, y, 0, r, color if is_active else _dim_hitbox_color(color),
-                                            f"{name}[{i}]", is_active=is_active)
+                        draw_color = color if is_active else _dim_hitbox_color(color)
+                        status = _atlas_status.get(name)
+                        if status is not None and status[1] == "Atlas" and not is_active:
+                            draw_color = (225,179,75) if status[2] == "Pending" else (112,128,148)
+                        if status is not None and status[3] is not None and i in set(status[3][0]).symmetric_difference(status[3][1]):
+                            draw_color = (255,110,210)
+                        overlay.draw_hitbox(x, y, 0, r, draw_color, f"{name}[{i}]", is_active=is_active)
                     counts[name] = sum(active for _, _, _, _, active in shapes)
 
                 except Exception as slot_exc:
@@ -8934,8 +9264,10 @@ def main():
                 )
 
             if any(slot_filter.values()):
-                projectiles = read_projectile_hitboxes(slot_filter)
+                projectiles = read_projectile_hitboxes(slot_filter, atlas_options=atlas_options)
                 for proj in projectiles:
+                    if not _atlas_projectile_visible(proj, atlas_options) or not _projectile_probe_visible(proj):
+                        continue
                     color = PROJ_COLORS.get(proj.owner_slot, COL_PROJ)
                     overlay.draw_projectile_hitbox(
                         proj.x,

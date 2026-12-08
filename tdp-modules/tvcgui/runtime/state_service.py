@@ -5,10 +5,13 @@ from dataclasses import asdict, replace
 from pathlib import Path
 import json, threading, time, traceback, sys
 from .state_engine import Engine, Reader, Observation, native_result
+from .score_shadow import ScoreShadow
 from tvcgui.runtime import performance as _perf_monitor  # CONTINUO_V29_PERFORMANCE
 
 _lock=threading.RLock()
 _engine=Engine(history_size=2048)
+_score_shadow=ScoreShadow()
+_score_shadow_error=None
 _last=None
 _observation=None
 _at=-1e9
@@ -35,7 +38,7 @@ def record(kind, **details):
         except Exception:pass
 
 def diagnostics():
-    with _lock:return dict(state=asdict(_last.state) if _last else None,observation=asdict(_observation) if _observation else None,events=list(_history),unknown=_unknown)
+    with _lock:return dict(state=asdict(_last.state) if _last else None,observation=asdict(_observation) if _observation else None,events=list(_history),unknown=_unknown,score_shadow=_score_shadow.export(),score_shadow_error=_score_shadow_error)
 
 def _prompt(text):
     global _last_prompt
@@ -69,9 +72,15 @@ def install_hooks():
     sys.excepthook=fatal;threading.excepthook=thread
 
 def _step(o):
-    global _last,_observation,_unknown,_attached
+    global _last,_observation,_unknown,_attached,_score_shadow_error
     previous=_last
     u=_engine.step(o);_observation=o;_last=u
+    # Shadow failures must never prevent the existing score consumer from running.
+    if _score_shadow_error is None:
+        try:
+            _score_shadow.step(o,u.events)
+        except Exception as exc:
+            _score_shadow_error=repr(exc)
     # Unknowns are logged in episodes, with first and last samples, rather than every poll.
     unknown=u.state.scene=='UNKNOWN' or u.state.lifecycle=='UNKNOWN' or u.state.action.endswith('CANDIDATE')
     key=(u.state.scene,u.state.action,o.status)

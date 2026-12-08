@@ -53,6 +53,7 @@ def renderer_probe():
         lines=[f'Marker: {mark.hex()} | hooks: {hooks}']
         if mark in (b'TVCCNT12',b'TVCCNT13'):
             lines.append(f'Init state: {native.u(native.MARK+24)} | phase: {native.u(native.MARK+68)} | enabled: {native.u(native.MARK+480)}')
+            lines.append(f'Init hook calls: {native.u(native.MARK+8)} | last pane name word: {native.u(native.MARK+20):08X} | font init return: {native.u(native.MARK+28)}')
             lines.append(f'Draw attempts: {native.u(native.MARK+468)} | returns: {native.u(native.MARK+472)} | pane: {native.u(native.MARK+476):08X}')
             offset,count=(0xde4,8) if mark==b'TVCCNT13' else (840,3)
             lines.append('Active slot flags: '+', '.join(str(native.u(native.MARK+offset+i*160)) for i in range(count)))
@@ -60,6 +61,8 @@ def renderer_probe():
             lines.append(f'Base scratch zero: {not any(native.read(native.BASE,len(native.PAYLOAD)))} | expanded scratch zero: {not any(native.read(native.MARK+0xde4,1280))}')
         with lock:
             job=_pending
+            lines.append('Text permission: '+str(_diag.get('text_gate','not sampled')))
+            lines.append('Music notification active: '+str(bool(_music_text and time.monotonic()<_music_until)))
             lines.append(f'Quote tracker: {_quote_tracker.reason} | pending KO: {bool(_quote_tracker.pending)} | menu seen: {_quote_tracker.menu_seen} | quote active: {bool(_quote_text)}')
             lines.append(f'Pending: {"none" if job is None else "hidden" if job is False else str(sum(bool(r[0]) for r in job))+" nonempty rows"} | preview: {bool(_preview)}')
         return '\n'.join(lines)
@@ -499,10 +502,45 @@ def notice_for(c, now, music):
     if 'branding' in enabled and c['branding_text']: return ('branding',message(c,'branding',text=c['branding_text']))
     return None
 
-def tick(editor, *, active, unsafe=False):
+def battle_text_allowed(update, observation, win_gate, *, character_select=False, unsafe=False):
+    """Non-scoring native text may use a verified combat scene, not a score gate.
+
+    Do not broaden the native resource or Yami safety checks. Uses only the
+    already sampled runtime observation, never reads guest memory here.
+    """
+    if unsafe or character_select or not win_gate:
+        return False
+    if win_gate.get('unsafe_character_ids') or win_gate.get('reason') == 'yami_safeguard':
+        return False
+    if update is None or observation is None:
+        return False
+    from tvcgui.runtime.state_engine import valid
+    return bool(observation.status == 'sampled' and valid(observation.director, 0x40)
+                and observation.phase == 4 and update.state.scene == 'BATTLE'
+                and update.state.phase == 4 and update.state.lifecycle == 'ACTIVE')
+
+
+def _non_scoring_rows(c, now, music):
+    """Only non-scoring text in additional combat modes; no editor mutations."""
+    global _pending, _thread
+    safe_notifications = {k: v for k, v in c['notifications'].items()
+                          if k in ('stage', 'broadcast', 'branding')}
+    display = dict(c, enabled=False, casual_score=False, score_display='hidden',
+                   quotes=dict(c['quotes'], enabled=False), notifications=safe_notifications)
+    preview = _preview if _preview and _preview[0] in ('music', 'stage', 'broadcast', 'branding') else None
+    notice = notice_for(display, now, music)
+    if preview or (display['text_visible'] and (notice or music or any(visible_names(display)))):
+        _pending = rows(display, (0, 0), None, now, preview, music, notice)
+        if _thread is None or not _thread.is_alive():
+            _thread = threading.Thread(target=_worker, daemon=True, name='Native tournament HUD'); _thread.start()
+    elif _thread:
+        _pending = False
+
+
+def tick(editor, *, active, unsafe=False, battle_text=False):
     started = time.monotonic()
     try:
-        _tick(editor, active=active, unsafe=unsafe)
+        _tick(editor, active=active, unsafe=unsafe, battle_text=battle_text)
     except Exception as exc:
         record_error('tournament tick', exc)
         raise
@@ -512,15 +550,23 @@ def tick(editor, *, active, unsafe=False):
         _diag['tick_ms'] = elapsed
         _diag['tick_max_ms'] = max(_diag['tick_max_ms'], elapsed)
 
-def _tick(editor, *, active, unsafe=False):
+def _tick(editor, *, active, unsafe=False, battle_text=False):
     global _pending,_pending_font,_thread,_result,_armed,_saved_holds,_applied,_point,_streak_name,_streak_count,_casual,_reset_requested
     with lock:
         c=config; _pending_font=c['font']; state=editor.get_hud_editor_runtime_state()
-        now=time.monotonic(); music=music_message(active and not unsafe,now)
-        if unsafe or not active:
+        text_only = bool(battle_text and not active and not unsafe)
+        text_allowed = bool((active or text_only) and not unsafe)
+        _diag['text_gate'] = 'additional verified combat (non-scoring)' if text_only else 'existing HUD gate' if text_allowed else 'blocked'
+        now=time.monotonic(); music=music_message(text_allowed,now)
+        if not text_allowed:
             _notices.clear(); _point=None
-        stage_intro(active and not unsafe, now)
-        notice=notice_for(c,now,music)
+        stage_intro(text_allowed, now)
+        # Do not advance tournament state or queue in additional modes. The
+        # disabled-set branch below still performs its existing cleanup.
+        if text_only and c['enabled']:
+            _non_scoring_rows(c, now, music)
+            return
+        notice=None if text_only else notice_for(c,now,music)
         if not c['enabled']:
             _point=None; _streak_name=None; _streak_count=0; _result=None
             if _armed:
@@ -528,6 +574,9 @@ def _tick(editor, *, active, unsafe=False):
                     for p, hold in _saved_holds.items(): editor._runtime_hold(p).update(hold)
                 editor.set_first_to_target(None); _armed=False; _applied=None
                 _casual=False
+            if text_only:
+                _non_scoring_rows(c, now, music)
+                return
             if active and not unsafe:
                 if score_enabled(c) and not _casual:
                     editor.set_casual_score(); _casual=True

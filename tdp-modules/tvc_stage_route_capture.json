@@ -1,0 +1,250 @@
+{
+  "reference_dol_sha1": "8a24ef8a04786d650100b6ce811e040012a47715",
+  "hook_words": {
+    "8006C9A0": {
+      "expected": "3ce0803f",
+      "actual": "3ce0803f",
+      "unchanged": true
+    },
+    "8006CA4C": {
+      "expected": "907e0014",
+      "actual": "907e0014",
+      "unchanged": true
+    },
+    "800745A8": {
+      "expected": "83d40018",
+      "actual": "83d40018",
+      "unchanged": true
+    },
+    "80074658": {
+      "expected": "2c030000",
+      "actual": "4bf8dcf8",
+      "unchanged": false,
+      "branch_target": "80002350",
+      "target_words": [
+        "2C00FFF8",
+        "40820014",
+        "38000000",
+        "38600001",
+        "3B400011",
+        "3BC00011",
+        "2C00FFFA",
+        "40820010",
+        "38000004",
+        "3B400015",
+        "3BC00015",
+        "2C000009",
+        "40820010",
+        "38000004",
+        "3B400015",
+        "3BC00015",
+        "2C030000",
+        "480722C8",
+        "043EBA84",
+        "FFFFFFFF",
+        "043EBA88",
+        "F9FFFBFF",
+        "043EBA8C",
+        "BFFFFFFE",
+        "043EBA90",
+        "FFFFFFFF",
+        "043EBA94",
+        "FFBFDFFF",
+        "F0000000",
+        "00000000",
+        "9421FF00",
+        "90010040",
+        "7C0802A6",
+        "90010044",
+        "7C000026",
+        "90010048",
+        "7C0902A6",
+        "9001004C",
+        "7C0102A6",
+        "90010050",
+        "90610054",
+        "90810058",
+        "90A1005C",
+        "90C10060",
+        "90E10064",
+        "91010068",
+        "9121006C",
+        "91410070",
+        "91610074",
+        "91810078",
+        "4800052D",
+        "54564343",
+        "4E543133",
+        "00004D6E",
+        "80BC5C00",
+        "803BB390",
+        "53637265",
+        "00000005",
+        "00000001",
+        "803BC9D8",
+        "00000000",
+        "803BC9D8",
+        "00000000",
+        "FFFFFFFF"
+      ],
+      "original_skip_prefix_matches": true,
+      "original_skip_first_8_match": true
+    },
+    "80074AD4": {
+      "expected": "7fc5f378",
+      "actual": "7fc5f378",
+      "unchanged": true
+    },
+    "800E3374": {
+      "expected": "7fa4012e",
+      "actual": "7fa4012e",
+      "unchanged": true
+    },
+    "800EAB14": {
+      "expected": "8063000c",
+      "actual": "8063000c",
+      "unchanged": true
+    },
+    "800EBF14": {
+      "expected": "80850004",
+      "actual": "80850004",
+      "unchanged": true
+    },
+    "startup_byte_803EBA4B": "00"
+  },
+  "samples": [
+    {
+      "t": 0.0009,
+      "current_group": 3,
+      "current_id": 26,
+      "loop_control": 0,
+      "battle_ptr": 0,
+      "requested_group": 4294967295,
+      "requested_id": 26,
+      "previous_group": 2,
+      "previous_id": 1,
+      "mode": 11
+    },
+    {
+      "t": 5.4613,
+      "current_group": 3,
+      "current_id": 26,
+      "loop_control": 0,
+      "battle_ptr": 0,
+      "requested_group": 3,
+      "requested_id": 1,
+      "previous_group": 2,
+      "previous_id": 1,
+      "mode": 2
+    },
+    {
+      "t": 5.5707,
+      "current_group": 3,
+      "current_id": 26,
+      "loop_control": 4294967295,
+      "battle_ptr": 0,
+      "requested_group": 3,
+      "requested_id": 1,
+      "previous_group": 2,
+      "previous_id": 1,
+      "mode": 2
+    },
+    {
+      "t": 5.6638,
+      "current_group": 3,
+      "current_id": 1,
+      "loop_control": 0,
+      "battle_ptr": 0,
+      "requested_group": 4294967295,
+      "requested_id": 1,
+      "previous_group": 3,
+      "previous_id": 26,
+      "mode": 2
+    }
+  ],
+  "snapshots": [
+    {
+      "label": "main_menu",
+      "before": {
+        "current_group": 3,
+        "current_id": 26,
+        "loop_control": 0,
+        "battle_ptr": 0,
+        "requested_group": 4294967295,
+        "requested_id": 26,
+        "previous_group": 2,
+        "previous_id": 1,
+        "mode": 11
+      },
+      "after": {
+        "current_group": 3,
+        "current_id": 26,
+        "loop_control": 0,
+        "battle_ptr": 0,
+        "requested_group": 4294967295,
+        "requested_id": 26,
+        "previous_group": 2,
+        "previous_id": 1,
+        "mode": 11
+      },
+      "spans": [
+        [
+          "80000000",
+          25165824
+        ],
+        [
+          "90000000",
+          67108864
+        ]
+      ],
+      "errors": [],
+      "matches": {
+        "fpack/menu/001/0000.fpk": [],
+        "fpack/menu/021/0000.fpk": [],
+        "fpack/menu/021/0000.fpk.original": []
+      }
+    },
+    {
+      "label": "stage_select",
+      "before": {
+        "current_group": 3,
+        "current_id": 1,
+        "loop_control": 0,
+        "battle_ptr": 0,
+        "requested_group": 4294967295,
+        "requested_id": 1,
+        "previous_group": 3,
+        "previous_id": 26,
+        "mode": 2
+      },
+      "after": {
+        "current_group": 3,
+        "current_id": 1,
+        "loop_control": 0,
+        "battle_ptr": 0,
+        "requested_group": 4294967295,
+        "requested_id": 1,
+        "previous_group": 3,
+        "previous_id": 26,
+        "mode": 2
+      },
+      "spans": [
+        [
+          "80000000",
+          25165824
+        ],
+        [
+          "90000000",
+          67108864
+        ]
+      ],
+      "errors": [],
+      "matches": {
+        "fpack/menu/001/0000.fpk": [],
+        "fpack/menu/021/0000.fpk": [],
+        "fpack/menu/021/0000.fpk.original": []
+      }
+    }
+  ],
+  "errors": []
+}
