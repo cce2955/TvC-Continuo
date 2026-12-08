@@ -8,6 +8,7 @@ import math
 import struct
 from . import native_projectiles as NP, projectile_editable as EDIT
 from .projectile_engine_catalog import CATALOG
+from .projectile_override_catalog import PTX_NAMES
 
 
 def _u(data, p): return struct.unpack_from('>I', data, p)[0]
@@ -75,6 +76,7 @@ def _base_fields(r,data,shared):
     motion,timers,speeds=_motion_summary(r,data)
     return dict(engine_resource='Live fighter SEQ' if data is not None else 'Stock effect SEQ (not live)',
         engine_route='/'.join(r['routes']),engine_contact_limit=limit,engine_interval=interval,
+        hitstop_operand=struct.unpack('>i',struct.pack('>I',w[6]))[0],
         engine_default_hitstun=h,engine_default_blockstun=b,
         engine_clash_class=f'0x{(w[3]&0x1c0) or 0x100:X}',engine_reflection_veto='Set' if w[3]&1 else 'Clear',
         engine_reflection_request='Set' if w[2]&0x8000 else 'Clear',engine_priority='100 (default; overrides possible)',
@@ -131,6 +133,9 @@ def resolve_engine(data,base,key,names=None,*,effect=None,read=None):
             h['engine_all_sites']=', '.join(_hex(s) for s in r['sites'])
             h['dmg']=fields['engine_damage']
         else:h=_new_row(r,rb,key,names,d,shared)
+        if asset=='ptx' and not fighter:
+            labels=list(dict.fromkeys(PTX_NAMES.get((p,m['offset'])) for m in r['motions'] if (p,m['offset']) in PTX_NAMES))
+            if labels:h['move']=' / '.join(labels)+f' · effect+{_hex(p)}'
         if not fighter:
             h['engine_resource']='Live effect SEQ (shared resource)' if d is not None else 'Stock effect SEQ (not loaded)'
         if d is None:
@@ -138,6 +143,7 @@ def resolve_engine(data,base,key,names=None,*,effect=None,read=None):
         else:
             for m in r['motions'] or [None]:
                 v=EDIT.attach(dict(h),r,d,rb,asset,m,boundaries=boundaries[r['resource']])
+                if asset=='ptx' and not fighter and m and (p,m['offset']) in PTX_NAMES:v['move']=PTX_NAMES[p,m['offset']]+f' · effect+{_hex(p)}'
                 if len(r['motions'])>1:v['move']+=f" · motion {_hex(m['offset'])} / family {m['family']} (shared base)"
                 result.append(v)
         if fighter:covered.update(r['sites'])

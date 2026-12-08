@@ -3710,6 +3710,10 @@ class MasterOverlay:
         perf_hud_update = 0.0
         perf_hit_draw = 0.0
         perf_hud_draw = 0.0
+        perf_last_present = None
+        perf_max_gap = 0.0
+        perf_max_hit_update = 0.0
+        perf_over_budget = 0
 
         while self.running:
             try:
@@ -3721,6 +3725,11 @@ class MasterOverlay:
                 if sync_size is None:
                     self.handle_events()
                     self.clock.tick(TARGET_FPS)
+                    perf_last_present = None
+                    perf_since = time.perf_counter()
+                    perf_frames = perf_over_budget = 0
+                    perf_max_gap = perf_max_hit_update = 0.0
+                    perf_hit_update = perf_hud_update = perf_hit_draw = perf_hud_draw = 0.0
                     continue
 
                 w, h = sync_size
@@ -3764,7 +3773,9 @@ class MasterOverlay:
                     traceback.print_exc()
                     self.hitbox_renderer = NullHitboxRenderer()
                     self.hitbox_renderer.on_resize(self.w, self.h)
-                perf_hit_update += time.perf_counter() - stage_start
+                hit_elapsed = time.perf_counter() - stage_start
+                perf_hit_update += hit_elapsed
+                perf_max_hit_update = max(perf_max_hit_update, hit_elapsed)
                 if _perf_monitor.ENABLED:
                     _perf_monitor.record("overlay.hit_update", int((time.perf_counter()-stage_start)*1e9))
 
@@ -3782,38 +3793,44 @@ class MasterOverlay:
 
                 if not self.control.show_hud:
                     self.draw_mission_overlay()
-                    self.present()
-                    continue
+                else:
+                    stage_start = time.perf_counter()
+                    try:
+                        self.hud_renderer.draw(self.screen, self.control)
+                    except Exception as exc:
+                        print("[master] hud draw failed")
+                        traceback.print_exc()
+                        self.hud_renderer = NullHudRenderer()
+                        self.hud_renderer.on_resize(self.w, self.h)
+                    perf_hud_draw += time.perf_counter() - stage_start
+                    if _perf_monitor.ENABLED:
+                        _perf_monitor.record("overlay.hud_draw", int((time.perf_counter()-stage_start)*1e9))
 
-                stage_start = time.perf_counter()
-                try:
-                    self.hud_renderer.draw(self.screen, self.control)
-                except Exception as exc:
-                    print("[master] hud draw failed")
-                    traceback.print_exc()
-                    self.hud_renderer = NullHudRenderer()
-                    self.hud_renderer.on_resize(self.w, self.h)
-                perf_hud_draw += time.perf_counter() - stage_start
-                if _perf_monitor.ENABLED:
-                    _perf_monitor.record("overlay.hud_draw", int((time.perf_counter()-stage_start)*1e9))
-
-                self.draw_yami_name_overlay()
-                self.draw_mission_overlay()
-                self.draw_master_debug(dt)
+                    self.draw_yami_name_overlay()
+                    self.draw_mission_overlay()
+                    self.draw_master_debug(dt)
 
                 self.present()
                 perf_frames += 1
                 perf_now = time.perf_counter()
+                if perf_last_present is not None:
+                    gap = perf_now - perf_last_present
+                    perf_max_gap = max(perf_max_gap, gap)
+                    perf_over_budget += int(gap > 0.025)
+                perf_last_present = perf_now
                 if perf_now - perf_since >= 5.0:
                     fps = perf_frames / (perf_now - perf_since)
-                    if fps < 55.0:
+                    if self.control.show_hitboxes or fps < 55.0:
                         divisor = max(1, perf_frames)
                         print(f"[overlay perf] {fps:.1f} FPS; hit update {perf_hit_update * 1000 / divisor:.1f}ms; "
                               f"HUD update {perf_hud_update * 1000 / divisor:.1f}ms; "
                               f"hit draw {perf_hit_draw * 1000 / divisor:.1f}ms; "
-                              f"HUD draw {perf_hud_draw * 1000 / divisor:.1f}ms", flush=True)
+                              f"HUD draw {perf_hud_draw * 1000 / divisor:.1f}ms; "
+                              f"max present gap {perf_max_gap*1000:.1f}ms; gaps >25ms {perf_over_budget}; "
+                              f"max hit update {perf_max_hit_update*1000:.1f}ms", flush=True)
                     perf_since = perf_now
-                    perf_frames = 0
+                    perf_frames = perf_over_budget = 0
+                    perf_max_gap = perf_max_hit_update = 0.0
                     perf_hit_update = perf_hud_update = perf_hit_draw = perf_hud_draw = 0.0
 
             except Exception as exc:

@@ -65,8 +65,8 @@ _ruler_slot_filter = {"P1": True, "P2": True, "P3": True, "P4": True}
 _show_hurtboxes = True
 _hurtbox_view_mode = "clean"
 _hitbox_view_mode = "enhanced"
-# Experimental settings deliberately reset on process restart; no shared config writes.
-_atlas_options = ("Legacy", False, False, False, False, True)
+# Full Atlas preset on startup; diagnostic switches remain available.
+_atlas_options = ("Atlas", True, True, True, True, True)
 _viewport_mode = "16:9 fit"
 _show_actor_probes = True
 _viewport_status = "Waiting for render target"
@@ -112,6 +112,33 @@ def _atlas_render_sample(name, base, state_id, char_id, preview, frame, fd, prof
     extras = tuple(sorted(i for i in native_indices if i >= _atlas_gate.LEGACY_COUNT)) if extended else None
     common = tuple(sorted(i for i in native_indices if i < _atlas_gate.LEGACY_COUNT))
     return shapes, (native.phase, "Compare", native.phase, (tuple(sorted(legacy_indices)), common), extras)
+
+def _atlas_current_attack(name, base, char_id, preview, options, compatible, fd_by_slot):
+    """Use the action, clock and shapes from one validated native read.
+
+    Do not compare this snapshot with an action read from a different frame.
+    Legacy/Compare retain their original independent sampling rules.
+    """
+    if options[0] != "Atlas" or not compatible:
+        return None
+    span = _atlas_gate.EXTENDED_SPAN if options[3] else _atlas_gate.SPAN
+    try:
+        packet = _atlas_gate.decode_line_packet(rbytes(base, span), base, name, char_id)
+    except Exception:
+        return None
+    if packet is None or packet.action & 0xffff == 0xffff:
+        return None
+    state_id = packet.action & 0xffff
+    frame = (max(0, int(round(packet.clock + ACTION_COUNTER_FRAME_BIAS)))
+             if ACTION_COUNTER_MIN <= packet.clock <= ACTION_COUNTER_MAX else None)
+    fd = lookup_frame_data(fd_by_slot, name, state_id)
+    # The native packet determines active geometry, including helper actions
+    # which the legacy passive-state list may have incorrectly suppressed.
+    shapes = packet.shapes(options[1], options[2], ACTIVE_HITBOX_MAX_RENDER_RADIUS, HITBOX_MAX_RENDER_RADIUS)
+    preview.end_action()
+    extras = tuple(row[0] for row in shapes if row[4] and row[0] >= _atlas_gate.LEGACY_COUNT) if options[3] else None
+    return fd, frame, shapes, (packet.phase, "Atlas", packet.phase, None, extras)
+
 
 def _record_atlas_status(name, status, options):
     # Do not publish stale samples after a setting change.
@@ -7454,6 +7481,13 @@ class HitboxRenderer:
                         preview.end_action()
                         counts[name] = 0
                         continue
+                    native_sample = _atlas_current_attack(name, base, self.last_char_ids[name], preview, atlas_options, atlas_compatible, self.fd_by_slot)
+                    if native_sample is not None:
+                        fd, frame, shapes, status = native_sample
+                        _record_atlas_status(name, status, atlas_options)
+                        self.sampled_attacks[name] = (fd, frame, shapes)
+                        counts[name] = sum(active for _, _, _, _, active in shapes)
+                        continue
                     state_id = decode_state_id(read_state_raw(base))
                     if state_id == 0xffff or slot_passive_override(name, state_id):
                         preview.end_action()
@@ -7471,7 +7505,7 @@ class HitboxRenderer:
                         frame = read_action_frame(base)
                         fd = lookup_frame_data(self.fd_by_slot, name, state_id)
                         profile = self._range_profiles["attacks"].get(f"{self.last_char_ids[name]}:{state_id}")
-                        shapes, status = _atlas_render_sample(name,base,state_id,self.last_char_ids[name],preview,frame,fd,profile,atlas_options,atlas_compatible)
+                        shapes, status = _atlas_render_sample(name,base,state_id,self.last_char_ids[name],preview,frame,fd,profile,atlas_options,atlas_compatible and atlas_options[0] != "Atlas")
                         if decode_state_id(read_state_raw(base)) != state_id:
                             preview.end_action()
                             continue
@@ -8703,11 +8737,33 @@ def _linked_shape_point(
     return point
 
 
+def _native_linked_point(record, coord_off, matrix_off, matrices):
+    ptr = struct.unpack_from(">I", record, matrix_off)[0]
+    if not 0x90000000 <= ptr < 0x94000000:
+        return None
+    if ptr not in matrices:
+        matrices[ptr] = _overlay_matrix_values(ptr)
+    values = matrices[ptr]
+    local = struct.unpack_from(">3f", record, coord_off)
+    if (values is None or not all(math.isfinite(v) for v in values)
+            or not all(math.isfinite(v) and abs(v) < 100.0 for v in local)):
+        return None
+    scales = [math.sqrt(sum(v*v for v in values[i:i+3])) for i in (0,4,8)]
+    if any(v*v < 1e-8 for v in scales):
+        return None
+    point = _matrix_transform_point(ptr, *local, values=values)
+    if not all(math.isfinite(v) and abs(v) < 40.0 for v in point):
+        return None
+    sane = [v for v in scales if 0.05 <= v <= 20.0]
+    return point, max(sane) if sane else 1.0
+
+
 def _read_linked_collider_object(
     linked: int,
     actor: int = 0,
     native_owner: int = 0,
     observations=None,
+    *, strict_native=False,
 ) -> List[ProjectileActorState]:
     """Legacy geometry plus opt-in native eligibility from matched actor."""
     linked = int(linked or 0) & 0xFFFFFFFF
@@ -8718,11 +8774,16 @@ def _read_linked_collider_object(
     packet = None
     native_flags = None
     full_header = None
+    native_records = None
     if native_owner:
         full_header = _overlay_span(linked + _atlas_projectile.HEADER_OFFSET, _atlas_projectile.HEADER_SIZE)
         packet = _atlas_projectile.decode_header(full_header, linked, native_owner)
         if packet is not None:
-            native_flags = packet.eligibility(_overlay_span(packet.shape_ptr, packet.count * _atlas_projectile.STRIDES[packet.geometry_type]))
+            native_records = _overlay_span(packet.shape_ptr, packet.count * _atlas_projectile.STRIDES[packet.geometry_type])
+            native_flags = packet.eligibility(native_records)
+    if strict_native and native_flags is None:
+        if observations is not None and native_owner: observations.append(None)
+        return []
     header = (full_header[LINKED_COLLIDER_OFF_TYPE-_atlas_projectile.HEADER_OFFSET:] if full_header is not None else
               _overlay_span(linked + LINKED_COLLIDER_OFF_TYPE,
                             LINKED_COLLIDER_OFF_COUNT - LINKED_COLLIDER_OFF_TYPE + 4))
@@ -8760,13 +8821,16 @@ def _read_linked_collider_object(
         proj_id = int(rd32(actor + ACTOR_OFF_PROJ_ID) or 0) & 0xFFFF
 
     out: List[ProjectileActorState] = []
+    matrices = {}
     for index in range(count):
         record = shapes + index * stride
         flags = native_flags[index][0] if native_flags is not None else int(rd32(record) or 0) & 0xFFFFFFFF
-        if (flags & 1) == 0:
+        if (flags & 1) == 0 or (strict_native and not native_flags[index][1]):
             continue
 
-        matrix_ptr = int(rd32(record + 0x04) or 0) & 0xFFFFFFFF
+        native_record = native_records[index*stride:(index+1)*stride] if strict_native and native_flags is not None else None
+        matrix_ptr = (struct.unpack_from(">I", native_record, 4)[0] if native_record is not None
+                      else int(rd32(record + 0x04) or 0) & 0xFFFFFFFF)
         shape_actor = actor
         if not (0x90000000 <= shape_actor < 0x94000000) and 0x90000000 <= matrix_ptr < 0x94000000:
             candidate = matrix_ptr - 0x80
@@ -8786,7 +8850,22 @@ def _read_linked_collider_object(
         if shape_owner_slot is None:
             shape_owner_slot = "P1"
 
-        if collider_type == LINKED_COLLIDER_TYPE_SPHERE:
+        if native_record is not None:
+            if collider_type == LINKED_COLLIDER_TYPE_SPHERE:
+                a = _native_linked_point(native_record, 0x08, 0x04, matrices)
+                b = a
+                shape_name = "sphere"
+            else:
+                a = _native_linked_point(native_record, 0x0C, 0x04, matrices)
+                b = _native_linked_point(native_record, 0x18, 0x08, matrices)
+                shape_name = "line"
+            if a is None or b is None:
+                continue
+            start, end = a[0], b[0]
+            radius = abs(struct.unpack_from(">f", native_record, stride-4)[0]) * max(a[1], b[1])
+            if not 0.01 <= radius <= 20.0:
+                continue
+        elif collider_type == LINKED_COLLIDER_TYPE_SPHERE:
             point = _linked_shape_point(record, 0x08, 0x04)
             radius = abs(_rf(record + 0x14)) * _matrix_radius_scale(matrix_ptr)
             if point is None or not (0.01 <= radius <= 20.0):
@@ -8842,7 +8921,7 @@ def _read_linked_collider_object(
     return out
 
 
-def _read_all_linked_collision_objects(native_actors=None, observations=None) -> List[ProjectileActorState]:
+def _read_all_linked_collision_objects(native_actors=None, observations=None, *, strict_native=False) -> List[ProjectileActorState]:
     """Read the additive explosion and super-collider pool."""
     out: List[ProjectileActorState] = []
     seen = set()
@@ -8851,9 +8930,15 @@ def _read_all_linked_collision_objects(native_actors=None, observations=None) ->
             linked = pool_base + index * LINKED_COLLIDER_POOL_STRIDE
             actor = linked + LINKED_COLLIDER_TO_ACTOR_DELTA
             matched = native_actors.get(linked) if native_actors is not None else None
+            # Strict Atlas never displays unmatched pool entries. Avoid reading
+            # their geometry unless a diagnostic/legacy/ruler consumer needs it.
+            if strict_native and matched is None:
+                continue
             # Do not change legacy ownership attribution, even in Compare.
             if observations is None:
                 linked_shapes = _read_linked_collider_object(linked, actor)
+            elif strict_native:
+                linked_shapes = _read_linked_collider_object(linked, actor, matched.owner, observations, strict_native=True)
             else:
                 linked_shapes = _read_linked_collider_object(linked, actor, matched.owner if matched else 0, observations)
             for shape in linked_shapes:
@@ -9029,7 +9114,12 @@ def read_projectile_hitboxes(slot_filter: Optional[Dict[str, bool]] = None, *, a
         for linked in ambiguous: native_actors.pop(linked,None)
 
     # Additive explosion/super lane.
-    shapes = (_read_all_linked_collision_objects(native_actors, observations) if enabled else _read_all_linked_collision_objects())
+    strict_native = bool(compatible and atlas_options[0] == "Atlas" and len(atlas_options) > 5
+                         and atlas_options[5] and not _range_ruler_enabled())
+    if strict_native:
+        shapes = _read_all_linked_collision_objects(native_actors, observations, strict_native=True)
+    else:
+        shapes = (_read_all_linked_collision_objects(native_actors, observations) if enabled else _read_all_linked_collision_objects())
     for shape in shapes:
         if slot_filter is not None and not slot_filter.get(shape.owner_slot, True):
             continue
@@ -9040,7 +9130,8 @@ def read_projectile_hitboxes(slot_filter: Optional[Dict[str, bool]] = None, *, a
         if atlas_options == _atlas_options:
             _atlas_projectile_stats = stats
             _atlas_projectile_current = (sum(p.atlas_eligible is True for p in result),
-                                         sum(p.atlas_eligible is False for p in result),
+                                         (sum(sum(bool(raw & 1) and not ok for raw, ok in flags) for flags in observations if flags is not None)
+                                          if strict_native else sum(p.atlas_eligible is False for p in result)),
                                          sum(not p.anchor_source.startswith("LINK-") for p in result))
     return result
 
@@ -9204,12 +9295,15 @@ def main():
                     palette = COLORS.get(name, [(255, 255, 255)])
 
                     preview = attack_previews[name]
-                    if state_id == 0xffff or slot_passive_override(name, state_id):
+                    native_sample = _atlas_current_attack(name, base, char_id, preview, atlas_options, atlas_compatible, fd_by_slot)
+                    if native_sample is not None:
+                        fd, frame, shapes, status = native_sample
+                        _record_atlas_status(name, status, atlas_options)
+                    elif state_id == 0xffff or slot_passive_override(name, state_id):
                         preview.end_action()
                         counts[name] = 0
                         continue
-
-                    if atlas_options[0] == "Legacy":
+                    elif atlas_options[0] == "Legacy":
                         boxes = read_hitboxes(base, HITBOX)
                         frame = read_action_frame(base)
                         if read_state_id(base) != state_id:
@@ -9222,7 +9316,7 @@ def main():
                         frame = read_action_frame(base)
                         fd = lookup_frame_data(fd_by_slot, name, state_id)
                         profile = attack_profiles.get(f"{char_id}:{state_id}")
-                        shapes,status = _atlas_render_sample(name,base,state_id,char_id,preview,frame,fd,profile,atlas_options,atlas_compatible)
+                        shapes,status = _atlas_render_sample(name,base,state_id,char_id,preview,frame,fd,profile,atlas_options,atlas_compatible and atlas_options[0] != "Atlas")
                         if read_state_id(base) != state_id:
                             preview.end_action()
                             continue

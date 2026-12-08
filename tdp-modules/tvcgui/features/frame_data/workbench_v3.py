@@ -130,7 +130,7 @@ _TABLE_VIEW_GROUPS = {
         "stretch_time", "hit_spark", "hits", "startup", "active",
     ),
     "projectile": tuple(dict.fromkeys((
-        "move", "damage", "source", "proj_engine_route", "proj_speed", "proj_engine_contact_limit", "proj_engine_interval", "proj_engine_hitstun", "proj_engine_blockstun", "proj_engine_clash_class", "proj_raw_flags_a", "proj_raw_flags_b", "proj_accel", "proj_min_speed", "proj_max_speed", "proj_timer_init", "proj_radius", "proj_life", "proj_native_actions", "proj_native_owner", "source", "proj_native_secondary", "proj_native_refs", "kb_x", "air_kb", "proj_emit_count",
+        "move", "damage", "source", "proj_engine_route", "proj_speed", "proj_engine_contact_limit", "proj_engine_interval", "proj_engine_hitstun", "proj_engine_blockstun", "proj_engine_clash_class", "proj_hitstop_operand", "proj_raw_flags_a", "proj_raw_flags_b", "proj_accel", "proj_min_speed", "proj_max_speed", "proj_timer_init", "proj_radius", "proj_life", "proj_native_actions", "proj_native_owner", "source", "proj_native_secondary", "proj_native_refs", "kb_x", "air_kb", "proj_emit_count",
         *FPI.PROJECTILE_COLUMNS, "abs",
     ))),
     "super": tuple(dict.fromkeys((
@@ -451,9 +451,11 @@ class LeanFrameDataWindow(FDCellEditorsMixin):
         tools.grid(row=0, column=8, padx=(0, 6))
         menu = tk.Menu(tools, tearoff=False)
         menu.add_command(label="Glossary", command=lambda: FDGlossary.open_glossary(self.root))
+        menu.add_command(label="Native cancels", command=self._open_native_cancels)
         menu.add_command(label="Atlas Move Timeline", command=self._open_atlas_evidence)
         menu.add_command(label="Legacy projectile candidates", command=lambda: self._open_projectile_table(legacy=True))
         menu.add_command(label="Scan projectile definition words (JSON)", command=self._scan_projectile_words)
+        menu.add_command(label="Projectile script overrides", command=self._open_projectile_overrides)
         menu.add_command(label="Rescan native projectiles", command=self._rescan_native_projectiles)
         menu.add_command(label="Copy move address", command=self._copy_selected_address)
         menu.add_command(label="Save legacy semantic patch", command=self._save_patch)
@@ -478,6 +480,7 @@ class LeanFrameDataWindow(FDCellEditorsMixin):
         self._view_combo = view
         view.configure(state="disabled")
         ttk.Button(viewbar, text="Projectiles", command=self._open_projectile_table).pack(side="left", padx=(0,5))
+        ttk.Button(viewbar, text="Native cancels", command=self._open_native_cancels).pack(side="left", padx=(0,5))
         ttk.Button(viewbar, text="Glossary", command=lambda: FDGlossary.open_glossary(self.root)).pack(side="left", padx=(0,5))
         ttk.Button(viewbar, text="Geometry table", command=self._open_geometry_view).pack(side="left", padx=(0,5))
         ttk.Button(viewbar, text="Edit hitbox position / size", command=self._edit_selected_geometry).pack(side="left", padx=(0,5))
@@ -2859,6 +2862,16 @@ class LeanFrameDataWindow(FDCellEditorsMixin):
 
     def _reset_edits(self):
         return self._restore_edits(all_edits=True)
+
+    def _open_projectile_overrides(self):
+        from .projectile_override_view import open_overrides
+        open_overrides(self)
+
+    def _open_native_cancels(self):
+        from .native_cancel_view import open_native_cancels
+        move=self._selected_move or {}
+        source=move.get("id") if not move.get("_proj_hit") else None
+        open_native_cancels(self.root,self.slot_label,self.target_slot,source=source if isinstance(source,int) else None)
 
     def _open_atlas_evidence(self):
         from .atlas_evidence import open_evidence

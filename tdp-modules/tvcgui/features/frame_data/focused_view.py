@@ -104,7 +104,7 @@ def ruler_ticks(end, pixels, min_spacing=38):
 
 
 PROJECTILE_FIRST = ('damage', 'proj_engine_resource', 'proj_engine_route', 'proj_engine_contact_limit', 'proj_engine_interval',
-                    'proj_engine_hitstun', 'proj_engine_blockstun', 'proj_engine_clash_class', 'proj_speed', 'proj_accel', 'proj_min_speed', 'proj_max_speed', 'proj_timer_init', 'proj_life', 'proj_radius',
+                    'proj_engine_hitstun', 'proj_engine_blockstun', 'proj_hitstop_operand', 'proj_engine_clash_class', 'proj_speed', 'proj_accel', 'proj_min_speed', 'proj_max_speed', 'proj_timer_init', 'proj_life', 'proj_radius',
                     'kb_x', 'air_kb', 'proj_hitbox', 'proj_arc', 'proj_arc2')
 
 def projectile_properties(mv):

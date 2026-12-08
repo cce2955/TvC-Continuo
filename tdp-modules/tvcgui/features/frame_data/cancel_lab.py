@@ -659,6 +659,14 @@ class CancelLabWindow:
             justify="left",
         )
         self.hero_subtitle.grid(row=2, column=0, sticky="ew", pady=(5, 0))
+        def open_native_analysis():
+            from .native_cancel_view import open_native_cancels
+            ids = self._selected_ids()
+            open_native_cancels(self.window, self.slot_label, self.target_slot, *(ids or (None, None)))
+
+        ttk.Button(self.hero, text="Native cancels (analysis)", command=open_native_analysis).grid(
+            row=4, column=0, sticky="w", pady=(6, 0)
+        )
         self.route_summary_label = ttk.Label(
             self.hero,
             textvariable=self.route_summary_var,

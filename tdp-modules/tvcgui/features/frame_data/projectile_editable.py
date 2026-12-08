@@ -7,19 +7,24 @@ import hashlib
 import math
 import struct
 from .projectile_effect_bindings import EFFECT_BINDINGS
+from .projectile_override_catalog import OVERRIDES
 
 MEM2_BASE, MEM2_END = 0x90000000, 0x94000000
 # (field, primary-relative offset, storage type). Native constructor copy.
 PRIMARY = {'dmg':(0x10,'I'), 'engine_contact_limit':(0x24,'i'),
            'engine_interval':(0x28,'i'), 'kb_x':(0x34,'f'), 'kb_y':(0x38,'f'),
            'radius':(0x3c,'f'), 'fx':(0x40,'I'),
-           'raw_flags_a':(8,'I'), 'raw_flags_b':(12,'I')}
+           'raw_flags_a':(8,'I'), 'raw_flags_b':(12,'I'), 'hitstop_operand':(0x18,'i')}
 MOTION_COMMON = {'spawn_selector':(0,'I'), 'spawn_offset_1':(4,'f'),
                  'spawn_offset_2':(8,'f'), 'spawn_offset_3':(12,'f'),
                  'timer_init':(0x1c,'i')}
 MOTION0 = {'speed':(0x28,'f'), 'accel':(0x2c,'f'), 'min_speed':(0x30,'f'),
            'max_speed':(0x34,'f'), 'arc':(0x38,'f'), 'arc2':(0x3c,'f'),
            'motion_98':(0x40,'f'), 'motion_9c':(0x44,'f')}
+STEERING4 = {'steer_base_turn':(0x40,'f'), 'steer_distance_turn':(0x44,'f'), 'steer_angle_threshold':(0x48,'f'),
+             'steer_delay':(0x4c,'i'), 'steer_window_a':(0x50,'i'), 'steer_window_b':(0x54,'i'),
+             'steer_switch':(0x58,'i'), 'steer_attachment':(0x5c,'I'),
+             'steer_target_x':(0x60,'f'), 'steer_target_y':(0x64,'f'), 'steer_target_z':(0x68,'f')}
 FINISH = {'dmg':(8,'I'), 'raw_flags_a':(0,'I'), 'raw_flags_b':(4,'I'),
           'kb_x':(36,'f'), 'kb_y':(40,'f'), 'fx':(44,'I')}
 FINISH_WORDS = (0,4,8,12,16,28,32,36,40,44,48,52,56,60,64,68,72)
@@ -81,6 +86,7 @@ def field_map(record,motion=None,finish=False,boundaries=()):
         n=min(n,min((b-m for b in boundaries if b>m),default=n))
         ml=dict(MOTION_COMMON)
         if motion['family']==0:ml.update(MOTION0)
+        if motion['family']==4:ml.update(STEERING4)
         used={off for off,t in ml.values()}
         for off in range(0,n,4):
             if off not in used:ml[f'raw_motion_{off:02x}']=(off,'I')
@@ -91,6 +97,15 @@ def attach(hit,record,data,base,asset,motion=None,finish=False,boundaries=()):
     if data is None:return hit
     fields=field_map(record,motion,finish,boundaries)
     fields={k:(p,t) for k,(p,t) in fields.items() if _span(data,p,struct.calcsize('>'+t))}
+    override_labels={}
+    if not finish and record.get('resource','fighter')=='fighter' and motion:
+        for p,m,spawn,site,guard,operands,actions in OVERRIDES.get(asset,()):
+            if p!=record['primary'] or m!=motion['offset'] or spawn not in record.get('sites',()):continue
+            raw=b''.join(struct.pack('>I',x) for x in guard)
+            if not _span(data,site,len(raw)) or data[site:site+len(raw)]!=raw:continue
+            if not all(_span(data,q,4) and site+len(raw)<=q<spawn for q,t,l in operands):continue
+            for q,t,label in operands:
+                k=f'override_{q:x}';fields[k]=(q,t);override_labels[k]=f'{label} · site 0x{site:X} · actions '+', '.join(hex(a) for a in actions)
     if not finish and record.get('header','')[16:32]=='0000000c00000023' and motion and motion['family']==3:
         from .native_projectiles import BEAM_FIELDS, BEAM_WRITABLE
         by_offset={q:t for q,t in fields.values()}
@@ -105,6 +120,7 @@ def attach(hit,record,data,base,asset,motion=None,finish=False,boundaries=()):
     for k in tuple(hit):
         if k in ('speed','accel','min_speed','max_speed','arc','arc2','motion_98','motion_9c','timer_init','spawn_selector','spawn_offset_1','spawn_offset_2','spawn_offset_3') and k not in fields:hit.pop(k,None)
     hit.update({k:values[k] for k in fields})
+    hit['atlas_override_labels']=override_labels
     hit.update(atlas_catalog_edit=True,atlas_read_only=False,atlas_catalog_asset=asset,
                atlas_catalog_resource=record.get('resource','fighter'),atlas_field_map=fields,
                atlas_motion_key=(motion['offset'],motion['family']) if motion else None,

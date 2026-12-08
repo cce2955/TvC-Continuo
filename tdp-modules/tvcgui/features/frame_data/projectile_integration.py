@@ -202,9 +202,17 @@ ENGINE_COLUMN_INFO = {
 }
 NATIVE_COLUMN_INFO.update(ENGINE_COLUMN_INFO)
 NATIVE_COLUMN_INFO.update({
+    'proj_hitstop_operand':('hitstop_operand','Hitstop operand (base)','i32'),
     'proj_raw_flags_a':('raw_flags_a','Attack flags A (raw)','u32'),
     'proj_raw_flags_b':('raw_flags_b','Attack flags B (raw)','u32'),
 })
+for _key,_label,_type in (
+    ('steer_base_turn','Steering base turn','f32'),('steer_distance_turn','Distance-related turn','f32'),
+    ('steer_angle_threshold','Steering angle threshold','f32'),('steer_delay','Initial steering delay','i32'),
+    ('steer_window_a','Steering window A','i32'),('steer_window_b','Steering window B','i32'),
+    ('steer_switch','Target-switch countdown','i32'),('steer_attachment','Target attachment selector','u32'),
+    ('steer_target_x','Target offset X','f32'),('steer_target_y','Target offset Y','f32'),('steer_target_z','Target offset Z','f32')):
+    NATIVE_COLUMN_INFO['proj_'+_key]=(_key,_label,_type)
 for _block,_end in [('primary',0x68),('motion',0x70)]:
     for _off in range(0,_end,4):
         _key=f'raw_{_block}_{_off:02x}'
