@@ -3367,6 +3367,8 @@ def legacy_main():
             _perf_section_start = time.perf_counter()
             try:
                 tick_hud_editor_state(now=now, snaps=snaps,
+                    character_select=bool(_win_counter_chrsel_active or chrsel_quarantine_active),
+                    unsafe=bool(_win_counter_unsafe_ids),
                     early_intro=bool(_intro_win_roster_ready and not _win_counter_unsafe_ids))
             except Exception as e:
                 if frame_idx % 60 == 0:

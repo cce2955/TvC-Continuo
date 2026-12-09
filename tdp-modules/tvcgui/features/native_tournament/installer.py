@@ -47,6 +47,27 @@ def update_live(rows):
         for off, value in ((4,struct.pack('>f',x)),(8,struct.pack('>f',y)),(12,struct.pack('>f',size)),(16,color),(20,struct.pack('>f',outline))):
             put(a+off,value)
 
+def hide():
+    """Disable drawing, retaining the verified hooks/font for the next popup."""
+    if owned() and u(MARK+480):
+        put(MARK+480, pack(0))
+
+
+def font_matches(font_key):
+    target = fonts.resource(fonts.resolve(font_key))
+    return read(0x90A92620, len(target)) == target
+
+
+def health():
+    # One bounded read of the renderer-owned diagnostics, never guest writes.
+    if not owned():
+        return None
+    b = read(MARK, 484)
+    return {name: struct.unpack_from('>I', b, off)[0] for name, off in
+            (('calls',8), ('state',24), ('phase',68), ('attempts',468),
+             ('returns',472), ('pane',476), ('enabled',480))}
+
+
 def unload():
     if not owned() or read(0x80000000,6)!=b'STKE08': return
     put(MARK+480,pack(0))
@@ -149,6 +170,13 @@ def ensure_installed(font_key=fonts.DEFAULT_FONT):
     else:
         print('Native font already installed.')
     if owned():
+        # The stock init hook latches 255 only when the font magic is absent.
+        # Retry that specific terminal failure after exact font verification;
+        # never reset a partially constructed TextBox or ResFont.
+        if u(MARK+24) == 255 and u(MARK+68) == 0:
+            hide()
+            if owned() and u(MARK+24) == 255 and u(MARK+68) == 0 and font_matches(font_key):
+                put(MARK+24, pack(0))
         print('Reusing V12 renderer.')
         return
     if any(u(s) != o or u(o) != 0x9421ffe0 for s,o,v in SLOTS) or (read(BASE,len(PAYLOAD)) != bytes(len(PAYLOAD)) and not reusable()):

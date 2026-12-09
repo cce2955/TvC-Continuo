@@ -13,6 +13,7 @@ from pathlib import Path
 from tvcgui.core.paths import user_data_path
 from . import installer as native
 from . import fonts, quotes
+from tvcgui.platform.dolphin import get_emulated_write_quarantine_state
 from .notifications import Notifications, OPTIONS, SAMPLES
 
 DEFAULT_LAYOUT = {'p1': [-225, 85, 20, 'FFFFFF', 2.0, 'right'],
@@ -51,6 +52,11 @@ def renderer_probe():
         mark=native.read(native.MARK,8)
         hooks=' / '.join(f'{native.u(slot):08X}' for slot in (0x803bb3a4,0x803bb3a8))
         lines=[f'Marker: {mark.hex()} | hooks: {hooks}']
+        lines.append('Write quarantine: '+str(get_emulated_write_quarantine_state()))
+        try:
+            lines.append('Selected font matches guest: '+str(native.font_matches(config['font'])))
+        except Exception as exc:
+            lines.append('Font probe failed: '+str(exc))
         if mark in (b'TVCCNT12',b'TVCCNT13'):
             lines.append(f'Init state: {native.u(native.MARK+24)} | phase: {native.u(native.MARK+68)} | enabled: {native.u(native.MARK+480)}')
             lines.append(f'Init hook calls: {native.u(native.MARK+8)} | last pane name word: {native.u(native.MARK+20):08X} | font init return: {native.u(native.MARK+28)}')
@@ -71,6 +77,7 @@ def renderer_probe():
 
 
 _pending = None
+_text_permitted = False
 _pending_font = fonts.DEFAULT_FONT
 _preview = None
 _replay = 0
@@ -367,6 +374,8 @@ def transition(rows, entering=True, indices=None):
     if mode=='none': return rows
     start=time.monotonic()
     while True:
+        if not _text_permitted or get_emulated_write_quarantine_state()['active']:
+            raise RuntimeError('HUD animation cancelled: scene permission changed')
         f=min(1,(time.monotonic()-start)/duration)
         native.update_live(animated_selected(rows,f if entering else 1-f,mode,indices))
         if f>=1: break
@@ -378,8 +387,10 @@ def shutdown():
     if _thread and _thread.is_alive(): _thread.join(2)
     if _thread and _thread.is_alive(): return
     try:
+        if get_emulated_write_quarantine_state()['active']:
+            return
         if native.owned() and native.read(0x80000000,6)==b'STKE08':
-            if _last and native.u(native.MARK+480): transition(_last,False)
+            native.hide()
             native.unload()
     except Exception as exc: print('Native HUD cleanup:',exc)
 
@@ -389,20 +400,55 @@ def _worker():
     global status, _last
     seen_replay = 0
     installed_font = None
+    audit_at = 0.0
+    last_draw = None
+    last_draw_at = None
     while not _stop.is_set():
-        with lock: job, replay, preview, font_key = _pending, _replay, _preview, _pending_font
+        with lock: job, replay, preview, font_key, permitted = _pending, _replay, _preview, _pending_font, _text_permitted
         if job is None: time.sleep(.1); continue
         try:
             if native.read(0x80000000,6)!=b'STKE08': raise RuntimeError('Waiting for TvC')
-            if not native.owned(): _last=None
-            if job is False:
+            if get_emulated_write_quarantine_state()['active']:
+                # Never bypass character-select's transport guard. Invalidate
+                # cached rows so the next safe tick republishes the full HUD.
+                _last=None; installed_font=None; last_draw=None; last_draw_at=None
+                status='Paused: character-select write quarantine'
+                _stop.wait(.2); continue
+            if not native.owned():
+                _last=None; installed_font=None; last_draw=None; last_draw_at=None
+            if job is False or not permitted:
                 if native.owned():
-                    if _last and native.u(native.MARK+480): transition(_last,False)
-                    native.unload()
-                installed_font=None
-                _last=None; status='Hidden'; time.sleep(.2); continue
-            if _last is None or not native.owned() or installed_font != font_key:
+                    if permitted:
+                        # An expired song/notification is not a scene exit.
+                        if _last and native.u(native.MARK+480): transition(_last,False)
+                        native.hide()
+                    else:
+                        # Keep the existing scene safety policy; no fade writes
+                        # while leaving the permitted battle route.
+                        native.hide()
+                        native.unload()
+                        installed_font=None
+                _last=None; last_draw=None; last_draw_at=None
+                status='Hidden'; _stop.wait(.2); continue
+            now=time.monotonic()
+            if _last is None or installed_font != font_key or not native.owned():
                 native.ensure_installed(font_key); _last=None; installed_font=font_key
+                audit_at=now+1.0; last_draw=None; last_draw_at=None
+            elif now >= audit_at:
+                audit_at=now+1.0
+                if not native.font_matches(font_key):
+                    # Game may reload the original font during a rematch.
+                    # Unknown bytes remain untouched by ensure_installed.
+                    native.hide()
+                    native.ensure_installed(font_key); _last=None
+                    last_draw=None; last_draw_at=None
+                elif native.u(native.MARK+24)==255 and native.u(native.MARK+68)==0:
+                    native.ensure_installed(font_key); _last=None
+            # Don't publish stale rows after the GUI's permission changes.
+            with lock:
+                still_allowed = _text_permitted and _pending is not False and _pending is not None
+            if not still_allowed:
+                continue
             if job != _last or replay != seen_replay or not native.u(native.MARK+480):
                 started = time.monotonic()
                 changed = _last is None
@@ -431,7 +477,22 @@ def _worker():
                 _diag['renderer_updates'] += 1
                 _diag['renderer_ms'] = elapsed
                 _diag['renderer_max_ms'] = max(_diag['renderer_max_ms'], elapsed)
-            status='Native HUD active | '+fonts.PRESETS.get(font_key,'Custom font')
+            health=native.health()
+            if health is None:
+                status='Renderer ownership lost'
+            elif health['state']==255:
+                status='Waiting for native font initialization retry'
+            elif health['phase']!=4:
+                status=f"Waiting for HUD initialization (state {health['state']}, phase {health['phase']})"
+            else:
+                draw=health['returns']
+                if last_draw is not None and draw != last_draw:
+                    last_draw_at=time.monotonic()
+                last_draw=draw
+                if health['enabled'] and last_draw_at is not None and time.monotonic()-last_draw_at<1.5:
+                    status='Native HUD drawing | '+fonts.PRESETS.get(font_key,'Custom font')
+                else:
+                    status='HUD installed; waiting for draw callback' 
         except Exception as exc:
             status=str(exc); record_error('renderer', exc); _last=None; _stop.wait(1)
         time.sleep(.15)
@@ -551,11 +612,12 @@ def tick(editor, *, active, unsafe=False, battle_text=False):
         _diag['tick_max_ms'] = max(_diag['tick_max_ms'], elapsed)
 
 def _tick(editor, *, active, unsafe=False, battle_text=False):
-    global _pending,_pending_font,_thread,_result,_armed,_saved_holds,_applied,_point,_streak_name,_streak_count,_casual,_reset_requested
+    global _pending,_pending_font,_thread,_result,_armed,_saved_holds,_applied,_point,_streak_name,_streak_count,_casual,_reset_requested,_text_permitted
     with lock:
         c=config; _pending_font=c['font']; state=editor.get_hud_editor_runtime_state()
         text_only = bool(battle_text and not active and not unsafe)
         text_allowed = bool((active or text_only) and not unsafe)
+        _text_permitted = text_allowed
         _diag['text_gate'] = 'additional verified combat (non-scoring)' if text_only else 'existing HUD gate' if text_allowed else 'blocked'
         now=time.monotonic(); music=music_message(text_allowed,now)
         if not text_allowed:
