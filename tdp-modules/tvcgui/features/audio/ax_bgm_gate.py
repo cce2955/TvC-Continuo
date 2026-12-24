@@ -33,6 +33,10 @@ BGM_IDENTITIES = {
 # the two canonical channel-control masks combined in each PB. Accept this
 # form only on the *exact* known ranges; alternate ranges still require the
 # individually identified controls below.
+VS_IDENTITIES = {
+    'left': (0x227A2B82, 0x227EDB7F, 0x04210000),
+    'right': (0x22802B82, 0x2284DB7F, 0x08420000),
+}
 COMBINED_EXACT_CONTROL = 0x0C630000
 ORIGINAL_ROUTE = 0x0B
 OFF = 0x00
@@ -129,9 +133,10 @@ class AxBgmGate:
         return '\n'.join(lines)
 
     @staticmethod
-    def _locate_exact(buf: bytes) -> dict[str, Voice]:
+    def _locate_exact(buf: bytes, identities=None) -> dict[str, Voice]:
         if len(buf) != POOL_SIZE:
             return {}
+        identities = BGM_IDENTITIES if identities is None else identities
         matched: dict[str, Voice] = {}
         for slot in range(POOL_COUNT):
             off = slot * STRIDE
@@ -150,9 +155,9 @@ class AxBgmGate:
                 continue
             loop_addr = _u32(buf, off + 0x72)
             end_addr = _u32(buf, off + 0x76)
-            for role, (expected_loop, expected_end, expected_ctrl) in BGM_IDENTITIES.items():
+            for role, (expected_loop, expected_end, expected_ctrl) in identities.items():
                 if ((loop_addr, end_addr) != (expected_loop, expected_end) or
-                        (ctrl & 0xffffff00) not in (expected_ctrl, COMBINED_EXACT_CONTROL)):
+                        (ctrl & 0xffffff00) not in ((expected_ctrl, COMBINED_EXACT_CONTROL) if identities is BGM_IDENTITIES else (expected_ctrl,))):
                     continue
                 if role in matched:
                     return {}  # Ambiguous / duplicate BGM voice: never write.
@@ -168,6 +173,13 @@ class AxBgmGate:
         sample ranges. Any duplicate or ambiguous channel rejects the pair.
         """
         exact = cls._locate_exact(buf)
+        vs = cls._locate_exact(buf, VS_IDENTITIES)
+        if exact and vs:
+            return {}  # mixed identities: never write
+        if set(vs) == set(VS_IDENTITIES):
+            return vs
+        if vs:
+            return {}
         if set(exact) == set(BGM_IDENTITIES):
             return exact
         if len(buf) != POOL_SIZE:

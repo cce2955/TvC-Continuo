@@ -1,5 +1,6 @@
 """Tk controls for the persistent native tournament client."""
 import copy
+import time
 import tkinter as tk
 from tkinter import ttk, colorchooser, messagebox, filedialog
 import json
@@ -30,9 +31,14 @@ def scroll_page(parent, bg):
     """A vertically scrollable page with no application-wide wheel binding."""
     outer = tk.Frame(parent, bg=bg)
     canvas = tk.Canvas(outer, bg=bg, highlightthickness=0, bd=0)
-    bar = ttk.Scrollbar(outer, orient='vertical', command=canvas.yview)
-    canvas.configure(yscrollcommand=bar.set)
-    bar.pack(side='right', fill='y')
+    bar = tk.Scrollbar(outer, orient='vertical', command=canvas.yview, bg='#303b53', troughcolor=bg, activebackground='#455573', relief='flat', bd=0, highlightthickness=0)
+    def scroll_status(first,last):
+        bar.set(first,last)
+        if float(first)<=0 and float(last)>=1:
+            bar.pack_forget()
+        elif not bar.winfo_manager():
+            bar.pack(side='right',fill='y',before=canvas)
+    canvas.configure(yscrollcommand=scroll_status)
     canvas.pack(side='left', fill='both', expand=True)
     content = tk.Frame(canvas, bg=bg)
     item = canvas.create_window(0, 0, window=content, anchor='nw')
@@ -67,6 +73,8 @@ def _show(root, tab='tournament', element=None):
         if _select_tab: _select_tab(tab, element)
         return
     w=_window=tk.Toplevel(root); w.title('Continuo | In-Game Text' if tab == 'editor' else 'Continuo | Win Score/Queue'); w.geometry('850x760'); w.minsize(760, 480)
+    from tvcgui.features.frame_data.widgets import apply_titlebar_icon
+    apply_titlebar_icon(w,root)
     cfg,_=c.snapshot()
     # Match the existing training windows' dark palette and clam widget engine.
     from tvcgui.features.training import punish_training_window as palette
@@ -218,10 +226,16 @@ def _show(root, tab='tournament', element=None):
     ttk.Label(general,text='First to').pack(anchor='w',pady=(10,0)); ttk.Spinbox(general,from_=1,to=999,textvariable=target).pack(anchor='w')
     ttk.Checkbutton(general,text='Preserve cumulative wins; show separate set score',variable=preserve).pack(anchor='w',pady=10)
     rainbow=tk.BooleanVar(value=cfg['rainbow']); ttk.Checkbutton(general,text='Rainbow color cycle on winner announcement',variable=rainbow).pack(anchor='w')
+    legacy_names=list(cfg['names'])
     def apply():
         try:
             n=int(target.get()); assert 1<=n<=999
-            c.configure(dict(enabled=enabled.get(),preserve=preserve.get(),target=n,names=[v.get()[:256] for v in names],rainbow=rainbow.get()))
+            with c.lock:
+                for i,v in enumerate(names):
+                    if v.get()!=legacy_names[i]: c.commit_name(i,legacy_names[i],v.get())
+                legacy_names[:]=c.snapshot()[0]['names']
+                for v,value in zip(names,legacy_names): v.set(value)
+                c.configure(dict(enabled=enabled.get(),preserve=preserve.get(),target=n,rainbow=rainbow.get()))
         except Exception as e: messagebox.showerror('Tournament settings',str(e) or 'Invalid target',parent=w)
     def toggle_ft():
         if c.snapshot()[0]['enabled']:
@@ -431,7 +445,10 @@ def _show(root, tab='tournament', element=None):
         if not w.winfo_exists(): return
         if tabs.select() in (str(general),str(lobby)):
             current,msg=c.snapshot(); status.set(msg); refresh_ft()
-            if list(q.get(0,'end'))!=current['queue']: refresh_queue(); [v.set(n) for v,n in zip(names,current['names'])]
+            if list(q.get(0,'end'))!=current['queue']: refresh_queue()
+            if current['names']!=legacy_names:
+                legacy_names[:]=current['names']
+                for v,n in zip(names,legacy_names): v.set(n)
         w.after(500,poll)
     def theme(widget):
         kind=widget.winfo_class()
@@ -477,6 +494,31 @@ def _show(root, tab='tournament', element=None):
 def build_score_panel(parent):
     """Embedded tournament and queue controls in the original Win Score window."""
     from tvcgui.features.overlay import editor as e
+    from tvcgui.features.frame_data.widgets import apply_titlebar_icon
+    apply_titlebar_icon(parent.winfo_toplevel())
+    motion=tk.BooleanVar(value=c.snapshot()[0]['lobby_motion'])
+    jobs={}
+    def animate(widget, option, start, end, duration=240):
+        key=(widget,option)
+        if key in jobs:
+            try: widget.after_cancel(jobs.pop(key))
+            except tk.TclError: pass
+        if not motion.get():
+            widget.configure(**{option:end}); return
+        rgb1=widget.winfo_rgb(start); rgb2=widget.winfo_rgb(end)
+        steps=max(1,duration//30)
+        def frame(i):
+            if not widget.winfo_exists(): jobs.pop(key,None); return
+            t=1-(1-i/steps)**2
+            color='#'+''.join(f'{round((x+(y-x)*t)/257):02x}' for x,y in zip(rgb1,rgb2))
+            widget.configure(**{option:color})
+            if i<steps and motion.get(): jobs[key]=widget.after(30,lambda:frame(i+1))
+            else: widget.configure(**{option:end}); jobs.pop(key,None)
+        frame(0)
+    def button(parent,text,command=None):
+        b=e._button(parent,text,command)
+        b.configure(relief='flat',bd=0,pady=5,activebackground='#24405a')
+        return b
     cfg,_ = c.snapshot()
     names = [tk.StringVar(value=n) for n in cfg['names']]
     target = tk.StringVar(value=str(cfg['target']))
@@ -487,45 +529,137 @@ def build_score_panel(parent):
     requeue = tk.BooleanVar(value=cfg['requeue'])
     status = tk.StringVar()
     score = tk.StringVar(value='0 - 0')
-    top = e._card(parent); top.pack(fill='x', pady=(0,10)); panel=top.inner
+    # Scoped styles: do not change the global ttk theme for other windows.
+    style=ttk.Style(parent)
+    style.configure('Lobby.TNotebook',background=e._PANEL,borderwidth=0)
+    style.configure('Lobby.TNotebook.Tab',background=e._PANEL_2,foreground=e._TEXT,padding=(12,7))
+    style.map('Lobby.TNotebook.Tab',background=[('selected','#194257'),('active','#24405a')],foreground=[('selected',e._TEXT)])
+    style.configure('Lobby.TCombobox',fieldbackground=e._FIELD,background=e._PANEL_2,foreground=e._TEXT)
+    style.map('Lobby.TCombobox',fieldbackground=[('readonly',e._FIELD)],foreground=[('readonly',e._TEXT)],selectbackground=[('readonly',e._FIELD)],selectforeground=[('readonly',e._TEXT)])
+    nav=tk.Frame(parent,bg=e._PANEL); nav.pack(fill='x',pady=(0,6))
+    body=tk.Frame(parent,bg=e._PANEL); body.pack(fill='both',expand=True)
+    pages=[tk.Frame(body,bg=e._PANEL) for _ in range(3)]
+    nav_buttons=[]
+    def show_page(index):
+        for page in pages: page.pack_forget()
+        pages[index].pack(fill='both',expand=True)
+        for i,b in enumerate(nav_buttons): b.configure(bg='#194257' if i==index else e._PANEL_2,fg=e._TEXT)
+    for i,label in enumerate(('Lobby / Rotation','Rules','Display')):
+        b=button(nav,label,lambda i=i:show_page(i)); b.pack(side='left',padx=(0,5)); nav_buttons.append(b)
+    show_page(0)
+    lobby,rules,display=pages
+    top = e._card(lobby); top.pack(fill='x', pady=(0,10)); panel=top.inner
     e._label(panel,'CURRENT SET',bold=True,size=12).pack(anchor='w')
-    tk.Label(panel,textvariable=score,bg=e._PANEL,fg=e._ACCENT,font=('Segoe UI',20,'bold')).pack(pady=1)
-    toggle=e._button(panel,'FIRST TO X: OFF'); toggle.pack(fill='x',pady=2)
+    header=tk.Frame(panel,bg=e._PANEL); header.pack(fill='x',pady=5)
+    header.grid_columnconfigure(0,weight=1,uniform='score_names')
+    header.grid_columnconfigure(2,weight=1,uniform='score_names')
+    header_names=[tk.StringVar(),tk.StringVar()]
+    name_labels=[]
+    for i,var in enumerate(names):
+        def update_header(*_,i=i,var=var):
+            value=var.get().strip() or f'Player {i+1}'
+            header_names[i].set(value if len(value)<=40 else value[:39]+'…')
+        var.trace_add('write',update_header); update_header()
+        label=tk.Label(header,textvariable=header_names[i],bg=e._PANEL,fg=e._TEXT,font=('Segoe UI',16,'bold'),anchor='e' if i==0 else 'w',wraplength=300)
+        label.grid(row=0,column=i*2,sticky='ew',padx=12); name_labels.append(label)
+    score_label=tk.Label(header,textvariable=score,bg=e._PANEL,fg=e._ACCENT,font=('Segoe UI',20,'bold')); score_label.grid(row=0,column=1)
+    def adjust_score(index=None, delta=0, action=None):
+        current,_=c.snapshot(); raw=e.get_hud_editor_runtime_state()
+        if not current['enabled'] or raw.get('first_to_target') is None or raw.get('first_to_winner'):
+            messagebox.showinfo('Score adjustment','Wait for an active, unfinished set.',parent=parent.winfo_toplevel()); return
+        old=tuple(raw['first_to_counts'][p] for p in ('P1','P2')); values=list(old)
+        if action=='reset': values=[0,0]
+        elif action=='swap': values.reverse()
+        else: values[index]=max(0,min(999,values[index]+delta))
+        complete=max(values)>=current['target']
+        if complete and not messagebox.askyesno('Complete set?','This correction reaches the FT target. Complete the set and apply rotation?',parent=parent.winfo_toplevel()): return
+        if not c.request_score(old,current['names'],values,complete):
+            messagebox.showinfo('Score adjustment','A correction is already pending.',parent=parent.winfo_toplevel())
+    corrections=tk.Frame(panel,bg=e._PANEL); corrections.pack(fill='x')
+    for i in range(2):
+        side=tk.Frame(corrections,bg=e._PANEL); side.pack(side='left',expand=True)
+        for delta in (-1,1): button(side,f'P{i+1} {delta:+d}',lambda i=i,d=delta:adjust_score(i,d)).pack(side='left',padx=2)
+    button(corrections,'Swap scores',lambda:adjust_score(action='swap')).pack(side='left',padx=2)
+    button(corrections,'Reset scores',lambda:adjust_score(action='reset')).pack(side='left',padx=2)
+    notice=tk.StringVar()
+    notice_label=tk.Label(panel,textvariable=notice,bg=e._PANEL,fg='#8ce8bb',font=('Segoe UI',10,'bold')); notice_label.pack()
+    notice_job=None
     row=tk.Frame(panel,bg=e._PANEL); row.pack(fill='x',pady=4)
     for i,var in enumerate(names):
         side=tk.Frame(row,bg=e._PANEL); side.pack(side='left',fill='x',expand=True,padx=5)
         e._label(side,f'Player {i+1} (optional)',bold=True).pack(anchor='w')
         e._entry(side,var).pack(fill='x')
+    display_names=tk.Frame(display,bg=e._PANEL); display_names.pack(fill='x',pady=8)
     visibility_labels={'always':'Always during matches','tournament':'Tournament only','hidden':'Hidden'}
     visibility_vars=[]
     for i in range(2):
-        side=row.winfo_children()[i]
+        side=tk.Frame(display_names,bg=e._PANEL); side.pack(side='left',fill='x',expand=True,padx=5)
+        e._label(side,f'Player {i+1} visibility').pack(anchor='w')
         var=tk.StringVar(value=visibility_labels[cfg['name_options'][i]['visibility']])
         visibility_vars.append(var)
-        cb=ttk.Combobox(side,textvariable=var,values=list(visibility_labels.values()),state='readonly'); cb.pack(fill='x',pady=3)
+        cb=ttk.Combobox(side,textvariable=var,values=list(visibility_labels.values()),state='readonly',style='Lobby.TCombobox'); cb.pack(fill='x',pady=3)
         def change_visibility(event,i=i,var=var):
             opts=c.snapshot()[0]['name_options']; opts[i]['visibility']=next(k for k,v in visibility_labels.items() if v==var.get()); c.configure({'name_options':opts})
         cb.bind('<<ComboboxSelected>>',change_visibility)
-    e._button(panel,'Swap P1 / P2',lambda:sync_names(c.swap_names())).pack(pady=(0,5))
-    display_row=tk.Frame(panel,bg=e._PANEL); display_row.pack(fill='x',pady=(0,5))
+    button(panel,'Swap P1 / P2',lambda:sync_names(c.swap_names())).pack(pady=(0,5))
+    display_row=tk.Frame(display,bg=e._PANEL); display_row.pack(fill='x',pady=(0,5))
     e._label(display_row,'Separate set score:').pack(side='left',padx=(0,6))
     score_modes={'named':'Names + score (custom template)','numeric':'Score only (0 - 0)','hidden':'Hidden'}
     score_mode=tk.StringVar(value=score_modes.get(cfg.get('score_display'),'Names + score (custom template)'))
-    score_cb=ttk.Combobox(display_row,textvariable=score_mode,values=list(score_modes.values()),state='readonly',width=34)
+    score_cb=ttk.Combobox(display_row,textvariable=score_mode,values=list(score_modes.values()),state='readonly',width=34,style='Lobby.TCombobox')
     score_cb.pack(side='left',padx=(0,8))
     score_cb.bind('<<ComboboxSelected>>',lambda event:c.configure({'score_display':next(k for k,v in score_modes.items() if v==score_mode.get()), 'casual_score':score_mode.get()!=score_modes['hidden']}))
     winner_visible=tk.BooleanVar(value=cfg.get('winner_visible',True))
     e._check(display_row,'Set victory message',winner_visible).pack(side='left',padx=4)
     winner_visible.trace_add('write',lambda *args:c.configure({'winner_visible':winner_visible.get()}))
-    e._label(panel,'Separate score also works without First to X. Name visibility is independent.',muted=True).pack(anchor='w')
-    opts=tk.Frame(panel,bg=e._PANEL); opts.pack(fill='x')
-    e._label(opts,'First to').pack(side='left'); e._field(opts,target,width=6).pack(side='left',padx=8)
+    e._label(display,'Separate score also works without First to X. Name visibility is independent.',muted=True).pack(anchor='w')
+    opts=tk.Frame(rules,bg=e._PANEL); opts.pack(fill='x')
+    e._label(opts,'Set rules',bold=True).pack(side='left')
     e._check(opts,'Preserve cumulative wins',preserve).pack(side='left',padx=8)
-    e._check(opts,'Rainbow winner',rainbow).pack(side='left',padx=8)
+    e._check(display,'Rainbow winner',rainbow).pack(anchor='w',padx=8)
+    e._check(display,'Enable UI animations',motion).pack(anchor='w',padx=8)
+    motion.trace_add('write',lambda *_:c.configure({'lobby_motion':motion.get()}))
+    celebration=tk.StringVar(value=str(cfg['lobby_celebration']))
+    transition_duration=tk.StringVar(value=str(cfg['lobby_duration']))
+    transition_style=tk.StringVar(value=cfg['lobby_style'])
+    for label,var,lo,hi,step in [('Victory celebration (seconds)',celebration,0,15,.5),('Player transition (ms)',transition_duration,100,1500,50)]:
+        line=tk.Frame(display,bg=e._PANEL); line.pack(fill='x',pady=3)
+        e._label(line,label).pack(side='left'); ttk.Spinbox(line,from_=lo,to=hi,increment=step,textvariable=var,width=8).pack(side='right')
+    line=tk.Frame(display,bg=e._PANEL); line.pack(fill='x',pady=3)
+    e._label(line,'Transition style').pack(side='left')
+    ttk.Combobox(line,textvariable=transition_style,values=['both','fade','slide','instant'],state='readonly',style='Lobby.TCombobox').pack(side='right')
+    def save_motion():
+        try: c.configure({'lobby_celebration':max(0,min(15,float(celebration.get()))),'lobby_duration':max(100,min(1500,int(transition_duration.get()))),'lobby_style':transition_style.get()})
+        except ValueError: pass
+    auto_commit(display,[celebration,transition_duration],save_motion)
+    transition_style.trace_add('write',lambda *_:save_motion())
+    def defaults_motion():
+        motion.set(True); celebration.set('4'); transition_duration.set('450'); transition_style.set('both'); save_motion()
+    button(display,'Restore animation defaults',defaults_motion).pack(anchor='w')
     def apply_target():
         try: n=int(target.get())
         except ValueError: return
         if 1<=n<=999: c.configure({'target':n})
+    presets=tk.Frame(panel,bg=e._PANEL); presets.pack(fill='x',pady=5)
+    toggle=button(presets,'FIRST TO X: OFF')
+    toggle.pack(side='left',padx=(0,12))
+    preset_buttons={}
+    for n in (2,3,5,10):
+        b=button(presets,f'FT{n}',lambda n=n:(target.set(str(n)),apply_target()))
+        b.pack(side='left',padx=3); preset_buttons[n]=b
+    e._label(presets,'Custom FT').pack(side='left',padx=(16,5))
+    field=e._field(presets,target,width=6); field.configure(from_=1); field.pack(side='left')
+    hint=tk.StringVar(value='')
+    tk.Label(presets,textvariable=hint,bg=e._PANEL,fg=e._MUTED).pack(side='left',padx=8)
+    def update_presets(*_):
+        try: n=int(target.get())
+        except ValueError: n=0
+        hint.set('Auto-applied' if 1<=n<=999 else 'Enter 1–999')
+        for value,b in preset_buttons.items():
+            b.configure(bg='#194257' if value==n else e._ACTIVE,highlightbackground=e._ACCENT if value==n else e._BORDER)
+    target.trace_add('write',update_presets); update_presets()
+    field.bind('<Return>',lambda event:apply_target())
+    field.bind('<FocusOut>',lambda event:apply_target())
     def flip():
         apply_target()
         c.configure({'enabled':not c.snapshot()[0]['enabled']})
@@ -556,58 +690,185 @@ def build_score_panel(parent):
     for var,key in [(preserve,'preserve'),(rainbow,'rainbow'),(requeue,'requeue')]:
         var.trace_add('write',lambda *args,v=var,k=key:c.configure({k:v.get()}))
     dko.trace_add('write',lambda *args:c.configure({'double_ko':int(dko.get())}))
-    e._label(panel,'Double KO scoring').pack(anchor='w')
+    e._label(rules,'Double KO scoring').pack(anchor='w')
     for value,label in [('0','+0 — neither player gets a win'),('1','+1 — both players get a win')]:
-        tk.Radiobutton(panel,text=label,variable=dko,value=value,bg=e._PANEL,fg=e._TEXT,selectcolor=e._FIELD,activebackground=e._PANEL,activeforeground=e._TEXT).pack(anchor='w')
-    e._label(panel,'Tied at the target? Continue until one player leads.',muted=True).pack(anchor='w')
+        tk.Radiobutton(rules,text=label,variable=dko,value=value,bg=e._PANEL,fg=e._TEXT,selectcolor=e._FIELD,activebackground=e._PANEL,activeforeground=e._TEXT).pack(anchor='w')
+    e._label(rules,'Tied at the target? Continue until one player leads.',muted=True).pack(anchor='w')
     tk.Label(panel,textvariable=status,bg=e._PANEL,fg=e._MUTED,wraplength=950,justify='left').pack(anchor='w')
-    card=e._card(parent); card.pack(fill='x'); box=card.inner
+    card=e._card(lobby); card.pack(fill='x'); box=card.inner
     e._label(box,'WAITING QUEUE',bold=True,size=12).pack(anchor='w')
-    q=tk.Listbox(box,height=4,bg=e._FIELD,fg=e._TEXT,selectbackground=e._ACTIVE,highlightthickness=0,relief='flat',exportselection=False); q.pack(fill='both',expand=True,pady=6)
+    q=tk.Listbox(box,height=5,font=('Segoe UI',12),bg=e._FIELD,fg=e._TEXT,selectbackground=e._ACTIVE,highlightthickness=0,relief='flat',exportselection=False); q.pack(fill='both',expand=True,pady=6)
     entry=e._entry(box,tk.StringVar()); entry.pack(fill='x',pady=4)
     def change(action):
-        current,_=c.snapshot(); queue=current['queue']; sel=q.curselection(); i=sel[0] if sel else -1
-        if action=='Add' and entry.get().strip(): queue.append(entry.get().strip()[:256]); entry.delete(0,'end')
-        elif action=='Remove' and i>=0: queue.pop(i)
-        elif action in ('Up','Down') and i>=0:
-            j=i+(-1 if action=='Up' else 1)
-            if 0<=j<len(queue): queue[i],queue[j]=queue[j],queue[i]; i=j
-        elif action in ('P1','P2') and i>=0:
-            ns=current['names']; idx=int(action[-1])-1; old=ns[idx]; ns[idx]=queue.pop(i)
-            if old and current['requeue']: queue.append(old)
-            c.configure({'names':ns}); sync_names(ns)
-        c.configure({'queue':queue}); refresh()
-        if 0<=i<len(queue): q.selection_set(i)
+        with c.lock:
+            current,_=c.snapshot(); queue=current['queue']; sel=q.curselection(); i=sel[0] if sel else -1
+            if shown!=queue or drag['index'] is not None: refresh(); return
+            if action=='Add' and entry.get().strip(): queue.extend(n.strip()[:256] for n in entry.get().split(',') if n.strip()); entry.delete(0,'end')
+            elif action=='Skip next' and queue: queue.append(queue.pop(0))
+            elif action=='Remove' and i>=0: queue.pop(i)
+            elif action in ('Up','Down') and i>=0:
+                j=i+(-1 if action=='Up' else 1)
+                if 0<=j<len(queue): queue[i],queue[j]=queue[j],queue[i]; i=j
+            elif action in ('P1','P2') and i>=0:
+                ns=current['names']; idx=int(action[-1])-1; old=ns[idx]; ns[idx]=queue.pop(i)
+                if old and current['requeue']: queue.append(old)
+                c.configure({'names':ns,'queue':queue}); sync_names(ns)
+            c.configure({'queue':queue}); refresh()
+            if 0<=i<len(queue): q.selection_set(i)
     buttons=tk.Frame(box,bg=e._PANEL); buttons.pack(fill='x',pady=5)
-    for action in ('Add','Remove','Up','Down','P1','P2'): e._button(buttons,action,lambda a=action:change(a)).pack(side='left',padx=3)
+    for action in ('Add','Remove','Up','Down','P1','P2','Skip next'): button(buttons,action,lambda a=action:change(a)).pack(side='left',padx=3)
+    def bulk():
+        from tkinter import simpledialog
+        raw=simpledialog.askstring('Add players','Paste names separated by commas or newlines:',parent=parent)
+        if raw:
+            with c.lock:
+                current,_=c.snapshot(); c.configure({'queue':current['queue']+[n.strip()[:256] for n in raw.replace('\n',',').split(',') if n.strip()]})
+            refresh()
+    def copy_queue():
+        current,_=c.snapshot(); parent.clipboard_clear(); parent.clipboard_append('\n'.join(f'{i+1}. {n}' for i,n in enumerate(current['queue'])))
+    button(buttons,'Bulk add',bulk).pack(side='left',padx=3)
+    button(buttons,'Copy queue',copy_queue).pack(side='left',padx=3)
+    # Keep raw names separate from numbered display rows.
+    shown=[]
+    drag={'index':None,'queue':None,'target':None}
+    marker=tk.Frame(q,bg='#69b9e8',height=2)
+    def drag_start(event):
+        i=q.nearest(event.y); bounds=q.bbox(i) if shown else None
+        if not bounds or not bounds[1]<=event.y<bounds[1]+bounds[3]: return 'break'
+        q.focus_set(); q.selection_clear(0,'end'); q.selection_set(i)
+        drag.update(index=i,queue=list(shown),target=i)
+        q.configure(cursor='fleur')
+        return 'break'
+    def drag_motion(event):
+        if drag['index'] is None: return 'break'
+        if event.y<0: q.yview_scroll(-1,'units')
+        elif event.y>=q.winfo_height(): q.yview_scroll(1,'units')
+        j=q.nearest(event.y); bounds=q.bbox(j)
+        if bounds:
+            after=event.y>=bounds[1]+bounds[3]/2
+            slot=j+int(after)
+            drag['target']=slot-int(slot>drag['index'])
+            marker.place(x=0,y=bounds[1]+(bounds[3] if after else 0)-1,relwidth=1)
+            marker.lift()
+        return 'break'
+    def drag_end(event):
+        i=drag['index']; original=drag['queue']
+        if i is None: return 'break'
+        drag_motion(event); j=drag['target']
+        drag.update(index=None,queue=None,target=None)
+        marker.place_forget(); q.configure(cursor='')
+        if j is not None and i!=j:
+            with c.lock:
+                current,_=c.snapshot(); items=current['queue']
+                if items==original:
+                    items.insert(j,items.pop(i)); c.configure({'queue':items})
+                else: j=None
+        refresh()
+        if j is not None and j<len(shown):
+            q.selection_clear(0,'end'); q.selection_set(j); q.see(j)
+        return 'break'
+    def drag_cancel(event):
+        drag.update(index=None,queue=None,target=None)
+        marker.place_forget(); q.configure(cursor=''); refresh()
+        return 'break'
+    q.bind('<ButtonPress-1>',drag_start)
+    q.bind('<B1-Motion>',drag_motion)
+    q.bind('<ButtonRelease-1>',drag_end)
+    q.bind('<Escape>',drag_cancel)
+    q.bind('<Delete>',lambda event:(change('Remove'),'break')[1])
+    q.bind('<Alt-Up>',lambda event:(change('Up'),'break')[1])
+    q.bind('<Alt-Down>',lambda event:(change('Down'),'break')[1])
+    e._label(box,'Drag to reorder • Delete to remove • Alt+Up/Down to move',muted=True).pack(anchor='w')
+    next_label=tk.StringVar(); tk.Label(box,textvariable=next_label,bg=e._PANEL,fg=e._TEXT).pack(anchor='w')
     entry.bind('<Return>',lambda event:change('Add'))
-    r=tk.Frame(box,bg=e._PANEL); r.pack(fill='x',pady=6)
+    r=tk.Frame(rules,bg=e._PANEL); r.pack(fill='x',pady=6)
     e._label(r,'Automatic rotation after a completed set',bold=True).pack(anchor='w')
     for value,label in [('winner','Winner stays — replace loser with next queued player'),('loser','Loser stays — replace winner with next queued player'),('both','Replace both players with next two queued players'),('manual','Manual rotation only')]:
         tk.Radiobutton(r,text=label,variable=rule,value=value,command=lambda:c.configure({'rotation':rule.get()}),bg=e._PANEL,fg=e._TEXT,selectcolor=e._FIELD,activebackground=e._PANEL,activeforeground=e._TEXT).pack(anchor='w')
-    e._check(box,'Return outgoing players to back of queue',requeue).pack(anchor='w')
-    e._label(box,'Session only: closing Continuo clears the active set and queue. Native text modifies emulated memory; save states and other tools may interfere.',muted=True,wraplength=950).pack(anchor='w',pady=5)
+    e._check(rules,'Return outgoing players to back of queue',requeue).pack(anchor='w')
+    e._label(rules,'Session only: closing Continuo clears the active set and queue. Native text modifies emulated memory; save states and other tools may interfere.',muted=True,wraplength=950).pack(anchor='w',pady=5)
     last_display=None
+    shown_names=list(cfg['names'])
+    transition_id=0
+    def matchup_motion(new_names, new_counts):
+        nonlocal transition_id
+        transition_id+=1; token=transition_id
+        old_names=list(shown_names)
+        shown_names[:]=new_names
+        try: old_counts=[int(x.strip()) for x in score.get().split('-')]
+        except ValueError: old_counts=list(new_counts)
+        settings=c.snapshot()[0]; started=time.monotonic(); duration=max(.1,float(settings['lobby_duration'])/1000); effect=settings['lobby_style']
+        def frame(i):
+            if token!=transition_id or not header.winfo_exists(): return
+            f=min(1,(time.monotonic()-started)/duration) if motion.get() and effect!='instant' else 1
+            f=f*f*(3-2*f)
+            for j,label in enumerate(name_labels):
+                changed=old_names[j]!=new_names[j]
+                value=(old_names[j] if f<.5 else new_names[j]) if changed else new_names[j]
+                value=value.strip() or f'Player {j+1}'
+                header_names[j].set(value if len(value)<=40 else value[:39]+'…')
+                strength=abs(2*f-1) if changed and effect in ('both','fade') else 1
+                rgb1=label.winfo_rgb(e._PANEL); rgb2=label.winfo_rgb(e._TEXT)
+                color='#'+''.join(f'{round((a+(b-a)*strength)/257):02x}' for a,b in zip(rgb1,rgb2))
+                offset=round(36*(1-abs(2*f-1))) if changed and effect in ('both','slide') else 0; label.configure(fg=color)
+                label.grid_configure(padx=(12+offset,12) if j else (12,12+offset))
+            score.set(' - '.join(str(round(a+(b-a)*f)) for a,b in zip(old_counts,new_counts)))
+            if f<1: header.after(16,lambda:frame(i+1))
+        frame(0)
     def refresh():
-        nonlocal last_display
-        current,msg=c.snapshot(); active=current['enabled']; state=e.get_hud_editor_runtime_state(); counts=state.get('first_to_counts',{})
-        display=(f"{counts.get('P1',0)} - {counts.get('P2',0)}",active,str(state.get('first_to_result') or msg) if active else 'First to X inactive. Ordinary scorekeeping is available.')
-        if last_display is None or display[0]!=last_display[0]: score.set(display[0])
+        nonlocal last_display, notice_job, transition_id
+        current,msg=c.snapshot(); active=current['enabled']; raw=e.get_hud_editor_runtime_state(); view,state,event=c.presentation(raw); counts=state.get('first_to_counts',{})
+        if not active:
+            set_status='First to X inactive. Ordinary scorekeeping is available.'
+        elif state.get('first_to_target') is None:
+            set_status=f"First to {current['target']} enabled — waiting for eligible game state."
+        else:
+            set_status=str(state.get('first_to_result') or f"First to {current['target']} active.")
+        if active and c.manual_hud_sync_active():
+            set_status += " | Native wins synced to set"
+        display=(f"{counts.get('P1',0)} - {counts.get('P2',0)}",active,set_status)
+        changed_match = view['names'] != shown_names
+        if last_display is None or display[0]!=last_display[0]:
+            if not changed_match:
+                if last_display is not None and display[0]!=last_display[0]: transition_id+=1
+                score.set(display[0])
+            if last_display is not None: animate(score_label,'fg','#ffffff',e._ACCENT,300)
+        if last_display is not None and changed_match:
+            incoming=[n for n,old in zip(view['names'],shown_names) if n and n!=old]
+            if incoming:
+                notice.set(' / '.join(incoming)+' enters the match')
+                if notice_job is not None: parent.after_cancel(notice_job)
+                notice_job=parent.after(1800,lambda:notice.set(''))
+        if last_display is not None and display[2]!=last_display[2] and state.get('first_to_winner'):
+            animate(score_label,'fg','#8ce8bb',e._ACCENT,650)
+            winner_index=0 if state['first_to_winner']=='P1' else 1
+            notice.set((view['names'][winner_index] or f'Player {winner_index+1}')+' wins the set!')
+            if notice_job is not None: parent.after_cancel(notice_job)
+            notice_job=parent.after(round(1000*float(current['lobby_celebration'])),lambda:notice.set(''))
         if last_display is None or active!=last_display[1]:
             toggle.configure(text='FIRST TO X: ON' if active else 'FIRST TO X: OFF',bg='#173d32' if active else e._PANEL_2,fg='#8ce8bb' if active else e._TEXT)
         if last_display is None or display[2]!=last_display[2]: status.set(display[2])
         last_display=display
         if current['names']!=last_names: sync_names(current['names'])
+        if changed_match: matchup_motion(view['names'], (counts.get('P1',0),counts.get('P2',0)))
+        elif event and view['names'] != current['names']:
+            for i,n in enumerate(view['names']): header_names[i].set(n or f'Player {i+1}')
         for i,var in enumerate(visibility_vars):
             value=visibility_labels[current['name_options'][i]['visibility']]
             if var.get()!=value: var.set(value)
         value=score_modes[current['score_display']] if c.score_enabled(current) else score_modes['hidden']
         if score_mode.get()!=value: score_mode.set(value)
-        if list(q.get(0,'end'))!=current['queue']:
+        next_label.set('Next: '+(current['queue'][0] if current['queue'] else 'No waiting players')+'  |  '+str(len(current['queue']))+' waiting  |  '+current['rotation'].title()+' stays' if current['rotation'] in ('winner','loser') else 'Next: '+(current['queue'][0] if current['queue'] else 'No waiting players')+'  |  '+current['rotation'].title())
+        if drag['index'] is None and shown!=current['queue']:
+            selected=q.curselection(); old=list(shown); name=old[selected[0]] if selected and selected[0]<len(old) else None
+            shown[:]=current['queue']
             q.delete(0,'end')
-            for n in current['queue']: q.insert('end',n)
+            for i,n in enumerate(shown): q.insert('end',f'≡  {i+1}.  {n}'+('   — Next to play' if i==0 else ''))
+            if old and motion.get(): animate(q,'bg','#20334a',e._FIELD,240)
+            if name is not None and current['queue'].count(name)==1:
+                q.selection_set(current['queue'].index(name))
     def poll():
-        if parent.winfo_exists(): refresh(); parent.after(500,poll)
+        if parent.winfo_exists(): refresh(); parent.after(100,poll)
     poll()
 
 
@@ -622,6 +883,8 @@ def _show_quick_display(root):
     if _quick_window is not None and _quick_window.winfo_exists():
         _quick_window.lift(); return
     w=_quick_window=tk.Toplevel(root)
+    from tvcgui.features.frame_data.widgets import apply_titlebar_icon
+    apply_titlebar_icon(w,root)
     w.title('Continuo | Quick Display'); w.geometry('460x510'); w.configure(bg=e._BG)
     panel=e._card(w); panel.pack(fill='both',expand=True,padx=12,pady=12); box=panel.inner
     cfg,_=c.snapshot(); last=list(cfg['names']); syncing=False

@@ -898,7 +898,7 @@ def tick_hud_editor_state(
                 hold = _runtime_hold(p)
                 if hold.get('enabled') and hold.get('auto',True):
                     hold['value'] = _clamp_int(int(hold.get('value',0))+delta,0,999)
-                if _score_tracking():
+                if _score_tracking() and not _HUD_EDITOR_RUNTIME_STATE.get('first_to_winner'):
                     counts = _HUD_EDITOR_RUNTIME_STATE['first_to_counts']
                     counts[p] = _clamp_int(int(counts.get(p,0))+delta,0,999)
             _evaluate_first_to_result()
@@ -969,7 +969,7 @@ def tick_hud_editor_state(
                 return
 
     _HUD_EDITOR_RUNTIME_STATE["last_tick_time"] = now_f
-    use_hud = bool(_HUD_EDITOR_RUNTIME_STATE.get("use_hud", True))
+    use_hud = bool(_HUD_EDITOR_RUNTIME_STATE.get("use_hud", True)) or controller.manual_hud_sync_active()
     use_svm = bool(_HUD_EDITOR_RUNTIME_STATE.get("use_svm", False))
     force_zero = bool(_HUD_EDITOR_RUNTIME_STATE.get("force_zero_as_win", False))
     for player in ("P1", "P2"):

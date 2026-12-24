@@ -158,3 +158,12 @@ venv/
 # Local recovery archive from repository cleanup
 /.cleanup-recovery/
 /tdp-modules/tvcgui/local_index/engine.sqlite
+
+# Continuo local QA and generated artifacts
+/qa-results/
+/qa/linux_historical_preliminary.xml
+/qa/linux_isolated_sample.csv
+/qa/linux_runner_smoke.json
+/tdp-modules/data/continuo/music_location.json
+/tdp-modules/research_logs/*.jsonl
+*.pre_hidden_seq

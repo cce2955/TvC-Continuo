@@ -24,8 +24,8 @@ DEFAULT_LAYOUT = {'p1': [-225, 85, 20, 'FFFFFF', 2.0, 'right'],
 DEFAULT_LAYOUT['quote'] = [25, -225, 16, 'FFFFFF', 1.5, 'center']
 DEFAULT_LAYOUT.update({k: [25, -180, 20, 'FFFFFF', 1.5, 'center'] for k in OPTIONS})
 PATH = Path(user_data_path('native_tournament.json'))
-NAME_DEFAULT = dict( text_visible=True, music_note=True, music_prefix='', music_upper=False, music_seconds=4.0, set_title='', wording={}, visibility='tournament', prefix='', suffix='', opacity=100, animation='inherit')
-DEFAULT = dict(quotes=copy.deepcopy(quotes.DEFAULT), font=fonts.DEFAULT_FONT, score_display="named", casual_score=False, winner_visible=True, templates={}, text_visible=True, music_note=True, music_prefix='', music_upper=False, music_seconds=4.0, set_title='', wording={}, name_options=[copy.deepcopy(NAME_DEFAULT) for _ in range(2)], link_names=False, notifications={}, broadcast_text="", branding_text="", music_popup=False, enabled=False, names=['',''], target=3, preserve=False, queue=[], rotation='winner', double_ko=0, requeue=True, rainbow=False, layout=DEFAULT_LAYOUT, animation="slide", duration=300, autofit=True, layout_version=2)
+NAME_DEFAULT = dict(text_visible=True, music_note=True, music_prefix='', music_upper=False, music_seconds=4.0, set_title='', wording={}, visibility='tournament', prefix='', suffix='', opacity=100, animation='inherit')
+DEFAULT = dict(lobby_motion=True, lobby_celebration=4.0, lobby_duration=450, lobby_style="both", quotes=copy.deepcopy(quotes.DEFAULT), font=fonts.DEFAULT_FONT, score_display="named", casual_score=False, winner_visible=True, templates={}, text_visible=True, music_note=True, music_prefix='', music_upper=False, music_seconds=4.0, set_title='', wording={}, name_options=[copy.deepcopy(NAME_DEFAULT) for _ in range(2)], link_names=False, notifications={}, broadcast_text="", branding_text="", music_popup=False, enabled=False, names=['',''], target=3, preserve=False, queue=[], rotation='winner', double_ko=0, requeue=True, rainbow=False, layout=DEFAULT_LAYOUT, animation="slide", duration=300, autofit=True, layout_version=2)
 SESSION_KEYS = frozenset({"enabled", "names", "queue"})
 lock = threading.RLock()
 config = copy.deepcopy(DEFAULT)
@@ -91,9 +91,12 @@ def set_preview(key=None, text="", replay=False):
 _thread = None
 _last = None
 _result = None
+_rotation_display = None
 _armed = False
 _casual = False
 _reset_requested = False
+_score_request = None
+_manual_hud_sync = False
 _saved_holds = None
 _applied = None
 try:
@@ -169,19 +172,49 @@ atexit.register(_flush_preferences)
 def snapshot():
     with lock: return copy.deepcopy(config), status
 
+def presentation(state, now=None):
+    """Read-only next-set projection; the editor retains its native result latch."""
+    with lock:
+        now = time.monotonic() if now is None else now
+        view = dict(state)
+        c = copy.deepcopy(config)
+        event = _rotation_display
+        if event and c['enabled'] and state.get('first_to_winner') == event['winner']:
+            if now < event['until']:
+                c['names'] = list(event['old_names'])
+                view['first_to_counts'] = dict(event['counts'])
+            else:
+                view.update(first_to_counts={'P1':0,'P2':0}, first_to_winner=None,
+                            first_to_result='Next matchup ready — waiting for match')
+        return c, view, copy.deepcopy(event)
+
+
 def configure(values):
-    global _applied
+    global _applied, _manual_hud_sync
     if 'font' in values:
         values=dict(values, font=fonts.resolve(values['font']))
     with lock:
         changed = {k: v for k, v in values.items() if config.get(k) != v}
         if not changed: return
+        if "preserve" in changed or "enabled" in changed:
+            _manual_hud_sync = False
         config.update(copy.deepcopy(changed))
         if any(k not in SESSION_KEYS for k in changed): save()
+
+def manual_hud_sync_active():
+    with lock:
+        return bool(_manual_hud_sync and config["enabled"])
 
 def reset_score():
     global _reset_requested
     with lock: _reset_requested = True
+
+def request_score(expected, names, values, complete=False):
+    global _score_request
+    with lock:
+        if _score_request is not None: return False
+        _score_request = (tuple(expected), tuple(names), tuple(values), bool(complete))
+        return True
 
 def score_enabled(c):
     return c.get('score_display') != 'hidden' and (c.get('casual_score', False) or (c['enabled'] and c['preserve']))
@@ -612,7 +645,7 @@ def tick(editor, *, active, unsafe=False, battle_text=False):
         _diag['tick_max_ms'] = max(_diag['tick_max_ms'], elapsed)
 
 def _tick(editor, *, active, unsafe=False, battle_text=False):
-    global _pending,_pending_font,_thread,_result,_armed,_saved_holds,_applied,_point,_streak_name,_streak_count,_casual,_reset_requested,_text_permitted
+    global _manual_hud_sync,_score_request,_rotation_display,_pending,_pending_font,_thread,_result,_armed,_saved_holds,_applied,_point,_streak_name,_streak_count,_casual,_reset_requested,_text_permitted
     with lock:
         c=config; _pending_font=c['font']; state=editor.get_hud_editor_runtime_state()
         text_only = bool(battle_text and not active and not unsafe)
@@ -630,7 +663,9 @@ def _tick(editor, *, active, unsafe=False, battle_text=False):
             return
         notice=None if text_only else notice_for(c,now,music)
         if not c['enabled']:
-            _point=None; _streak_name=None; _streak_count=0; _result=None
+            _manual_hud_sync=False
+            _score_request=None
+            _point=None; _streak_name=None; _streak_count=0; _result=None; _rotation_display=None
             if _armed:
                 if _saved_holds is not None:
                     for p, hold in _saved_holds.items(): editor._runtime_hold(p).update(hold)
@@ -665,20 +700,41 @@ def _tick(editor, *, active, unsafe=False, battle_text=False):
             editor._HUD_EDITOR_RUNTIME_STATE['first_to_target'] = signature[0]
             _applied = signature
         if _reset_requested:
-            editor.set_first_to_target(signature[0]); _reset_requested=False; _result=None
+            editor.set_first_to_target(signature[0]); _reset_requested=False; _result=None; _rotation_display=None
             state=editor.get_hud_editor_runtime_state()
+        request, _score_request = _score_request, None
+        if request and active and not unsafe and not state.get('first_to_winner'):
+            expected, names, values, complete = request
+            if tuple(c['names']) == names and tuple(state['first_to_counts'][p] for p in ('P1','P2')) == expected:
+                target = signature[0]
+                if all(0 <= n <= 999 for n in values) and (max(values)<target or (complete and values[0]!=values[1])):
+                    editor._HUD_EDITOR_RUNTIME_STATE['first_to_counts'] = dict(zip(('P1','P2'),values))
+                    _manual_hud_sync = True
+                    editor._evaluate_first_to_result()
+                    state=editor.get_hud_editor_runtime_state()
         winner=state.get('first_to_winner')
-        if _result and not winner:
-            old_names=list(c['names']); rotate(_result)
-            if old_names != c['names'] and c['notifications'].get('lobby'):
-                _notices.post('lobby',message(c,'next',next=' / '.join(n for n in c['names'] if n not in old_names)),now,20)
-        if winner and not _result:
+        # A stale result from a lower FT target must not consume the queue.
+        if winner in ('P1','P2') and not _result:
+            counts_now=state['first_to_counts']
+            if counts_now[winner] < signature[0] or counts_now[winner] <= counts_now['P2' if winner=='P1' else 'P1']:
+                state.update(first_to_winner=None, first_to_result='')
+                winner=None
+        if not winner:
+            _rotation_display=None
+        if winner in ('P1','P2') and not _result and active and not unsafe:
             name=c['names'][0 if winner=='P1' else 1] or winner
             if name==_streak_name: _streak_count+=1
             else: _streak_name=name; _streak_count=1
             if _streak_count>=3 and c['notifications'].get('streak'):
                 _notices.post('streak',message(c,'streak',tuple(state['first_to_counts'][p] for p in ('P1','P2')),player=name,winner=name,loser=c['names'][1 if winner=='P1' else 0] or ('Player 2' if winner=='P1' else 'Player 1'),streak=_streak_count),now,30,8)
-        _result=winner
+            old_names=list(c['names']); old_queue=list(c['queue'])
+            rotate(winner)
+            if old_names != c['names'] or old_queue != c['queue']:
+                _rotation_display=dict(winner=winner, old_names=old_names,
+                    counts=dict(state['first_to_counts']), until=now+max(0,min(15,float(c['lobby_celebration']))))
+                if c['notifications'].get('lobby'):
+                    _notices.post('lobby',message(c,'next',next=' / '.join(n for n in c['names'] if n not in old_names)),now,20)
+        if not winner or (active and not unsafe): _result=winner
         counts=tuple(state['first_to_counts'][p] for p in ('P1','P2'))
         point=tuple(n==signature[0]-1 for n in counts) if signature[0]>1 and not winner else (False,False)
         if point!=_point and any(point) and c['notifications'].get('match_point'):
@@ -686,7 +742,7 @@ def _tick(editor, *, active, unsafe=False, battle_text=False):
             _notices.post('match_point',message(c,'double' if all(point) else 'point',counts,player=label),now,35)
         _point=point
         notice=notice_for(c,now,music)
-        if not c['preserve']:
+        if not c['preserve'] or _manual_hud_sync:
             for p,n in zip(('P1','P2'),counts):
                 editor._runtime_hold(p).update(enabled=True,auto=True,value=n)
         elif _saved_holds:
@@ -699,6 +755,8 @@ def _tick(editor, *, active, unsafe=False, battle_text=False):
         if not c['text_visible'] and not _preview:
             if _thread: _pending=False
             return
-        _pending=rows(c,counts,winner,now,_preview,music,notice)
+        display_c, display_state, _ = presentation(state, now)
+        display_counts=tuple(display_state['first_to_counts'][p] for p in ('P1','P2'))
+        _pending=rows(display_c,display_counts,display_state.get('first_to_winner'),now,_preview,music,notice)
         if _thread is None or not _thread.is_alive():
             _thread=threading.Thread(target=_worker,daemon=True,name='Native tournament HUD'); _thread.start()

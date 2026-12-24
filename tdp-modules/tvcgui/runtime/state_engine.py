@@ -205,6 +205,13 @@ class Engine:
                     elif self.pending!=r and not self.result_conflict:
                         self.result_conflict=True;emit('RESULT_CONFLICT',str(r))
                     self.result_phase_seen=True
+                # Recover a missed phase 9 only with a decisive native result,
+                # expired timer and exact independent native counter evidence.
+                if (o.phase in (12,11) and r in ('P1','P2') and o.timer_remaining == 0
+                    and self.pending is None and not self.observed and not self.result_conflict
+                    and not self.counter_invalid and self.baseline is not None and o.counters is not None
+                    and tuple(b-a for a,b in zip(self.baseline,o.counters)) == DELTAS[r]):
+                    self.pending=r; self.result_phase_seen=True; emit('RESULT_PENDING',r)
                 if o.phase in (12,11) and self.pending and r==self.pending and self.result_phase_seen and not self.result_conflict:
                     if not self.observed:self.observed=True;emit('RESULT_OBSERVED',r)
                 if self.pending and self.verified and self.baseline is not None and o.counters is not None and tuple(b-a for a,b in zip(self.baseline,o.counters))!=DELTAS[self.pending] and not self.result_conflict:

@@ -24,6 +24,8 @@ from tvcgui.runtime import performance as _perf_monitor  # CONTINUO_V29_PERFORMA
 from tvcgui.core.constants import SLOTS, OFF_MAX_HP, OFF_CUR_HP, OFF_CHAR_ID, CHAR_NAMES
 from tvcgui.features.combat.meter import METER_ADDR_P1, METER_ADDR_P2
 from tvcgui.features.audio.ax_bgm_gate import AxBgmGate
+from tvcgui.features.audio.loudness import LoudnessCache
+from tvcgui.features.audio.native_bgm import observe as observe_native_bgm
 from tvcgui.features.audio.music_catalog import (
     RESOURCES, BY_KEY, AUTO_SCENES, STAGE_ID_RESOURCE, resource_label,
 )
@@ -93,8 +95,8 @@ END_PHASE_SAMPLES = 2  # reject a single bad native phase read
 AUDIO_INTERVAL = 0.06  # smooth host-side fades without blocking the UI
 TRANSITION_AUDIO_INTERVAL = 0.02
 AX_PENDING_RETRY_INTERVAL = 0.010
-AX_MATCH_VERIFY_INTERVAL = 0.010  # audio-service watchdog catches rebuilt routes between GUI frames
-FADE_OUT_SECONDS = 0.30
+AX_MATCH_VERIFY_INTERVAL = 0.005  # audio-service watchdog catches rebuilt routes between GUI frames
+FADE_OUT_SECONDS = 0.35
 BGM_VERIFY_INTERVAL = 0.40  # throttle DME reads/writes on the GUI thread
 STABLE_SCENE_SAMPLES = 2
 # The KO controller identifies 9-12 as the native result-state family. The
@@ -379,6 +381,9 @@ def _read_environment(io: Any) -> dict:
 
 class MusicController:
     def __init__(self, *, io=None, mixer=None, root=None, clock=None, start_sampler=True):
+        self._native_key = None
+        self._vs_guard = False
+        self._vs_return_since = None
         self._io = io
         self._mixer = mixer
         # Persistent config and music live outside the PyInstaller _MEIPASS tree.
@@ -522,6 +527,11 @@ class MusicController:
         self._resource_override: str | None = None  # Exact known SSD, manual fallback
         self._shuffle = False
         self._volume = 0.65
+        self._normalize = False
+        self._analysis_active = False
+        self._fade_in_ms = 500
+        self._fade_out_ms = 350
+        self._loudness = LoudnessCache(self._config_root / "music_loudness_rms_v1.json")
         self._last_by_owner: dict[str, str] = {}
         self._random_remaining: dict[str, list[str]] = {}
         self._random_population: dict[str, tuple[str, ...]] = {}
@@ -633,6 +643,8 @@ class MusicController:
 
     def preview_loop(self, name: str, *, start: float, end: float | None) -> tuple[float, ...]:
         """Play an unsaved loop seam on a separate host mixer channel."""
+        if self._analysis_active:
+            raise RuntimeError("Loop preview unavailable during library analysis.")
         from tvcgui.features.audio.loop_preview import build_loop_preview
 
         self._valid_loop_setting(name, {'start': start, 'end': end, 'first': 'beginning'})
@@ -650,7 +662,7 @@ class MusicController:
             self._loop_preview_channel = channel
             self._loop_preview_sound = preview
             if self._current_file and self._fade_started is None:
-                self._audio().music.set_volume(self._volume * 0.15)
+                self._audio().music.set_volume(self._live_music_volume())
         return before, boundary, loop_start, after
 
     def loop_preview_playing(self) -> bool:
@@ -663,7 +675,7 @@ class MusicController:
             self._loop_preview_sound = None
             if self._current_file and self._fade_started is None:
                 try:
-                    self._audio().music.set_volume(self._volume)
+                    self._audio().music.set_volume(self._live_music_volume())
                 except Exception:
                     pass
             return False
@@ -676,13 +688,16 @@ class MusicController:
             self._loop_preview_sound = None
             if self._current_file and self._fade_started is None:
                 try:
-                    self._audio().music.set_volume(self._volume)
+                    self._audio().music.set_volume(self._live_music_volume())
                 except Exception:
                     pass
 
-    def _live_music_volume(self) -> float:
+    def _live_music_volume(self, song=None) -> float:
         channel = self._loop_preview_channel
-        return self._volume * 0.15 if channel is not None and channel.get_busy() else self._volume
+        song = song or self._current_file
+        gain = self._loudness.gain(song) if self._normalize and song else 1.
+        volume = min(1., self._volume * gain)
+        return volume * 0.15 if channel is not None and channel.get_busy() else volume
 
     def _resolve_music_location(self, location: dict) -> Path | None:
         """Load a saved library path, including paths from older portable builds."""
@@ -737,6 +752,9 @@ class MusicController:
             legacy = self.root / 'settings.json'
             config = self._settings_file if self._settings_file.is_file() else legacy
             d = json.loads(config.read_text(encoding="utf-8"))
+            self._normalize = bool(d.get("normalize", False))
+            self._fade_in_ms = max(0, min(2000, int(d.get("fade_in_ms", 500))))
+            self._fade_out_ms = max(0, min(2000, int(d.get("fade_out_ms", 350))))
             self._mode = d.get("scene_mode", "auto")
             self._output = d.get("output", "custom") if d.get("output", "custom") in ("custom", "no_bgm") else "custom"
             if self._mode not in ("auto", "menu", "character_select", "stage_select", "battle"):
@@ -831,7 +849,7 @@ class MusicController:
                   fighter_switch=None, tag_scope=None,
                   low_health_enabled=None, low_health_threshold=None,
                   ignored_point_actions=None, fighter_change_cooldown=None,
-                  resource=None, rematch_music=None):
+                  resource=None, rematch_music=None, normalize=None, fade_in_ms=None, fade_out_ms=None):
         with self._lock:
             former = (self._mode, self._output, self._slot, self._stage_override, self._char_override,
                       self._source, self._fighter_switch, self._resource_override)
@@ -887,6 +905,9 @@ class MusicController:
                 if not math.isfinite(cooldown) or not 0 <= cooldown <= 300:
                     raise ValueError('Fighter music cooldown must be 0–300 seconds.')
                 self._fighter_change_cooldown = cooldown
+            if normalize is not None: self._normalize = bool(normalize)
+            if fade_in_ms is not None: self._fade_in_ms = max(0, min(2000, int(fade_in_ms)))
+            if fade_out_ms is not None: self._fade_out_ms = max(0, min(2000, int(fade_out_ms)))
             if volume is not None:
                 self._volume = max(0., min(1., float(volume)))
             if stage is not None:
@@ -915,6 +936,7 @@ class MusicController:
     def _save_settings(self) -> None:
         self._save_json(self._settings_file, {
             'scene_mode': self._mode, 'output': self._output,
+            'normalize': self._normalize, 'fade_in_ms': self._fade_in_ms, 'fade_out_ms': self._fade_out_ms,
             'character_slot': self._slot, 'music_source': self._source,
             'stage_order': self._stage_order, 'fighter_order': self._fighter_order,
             'stage_end_mode': self._stage_end_mode,
@@ -932,6 +954,21 @@ class MusicController:
             'resource_override': self._resource_override,
             'enabled_on_launch': self._desired_enabled,
         })
+
+    def set_analysis_active(self, active):
+        with self._lock:
+            self._analysis_active = bool(active)
+            if active:
+                self.stop_loop_preview()
+                if self._output == 'custom':
+                    self._stop_audio(reason='library_analysis')
+                    self._current_owner = None
+                    self._runtime_prearm = False
+                    self._requested_mute = False
+                    self._choose_native_fallback(True)
+                    self._maintain_bgm(force=True)
+            self._last_audio = float('-inf')
+            self._audio_wakeup.set()
 
     def set_output_mode(self, selection: str) -> bool:
         """User selection (including the HUD control), persisted immediately."""
@@ -1388,7 +1425,7 @@ class MusicController:
         """Advance fading volume. Return True while the old track is active."""
         if self._fade_started is None:
             return False
-        fraction = min(1., max(0., (now - self._fade_started) / FADE_OUT_SECONDS))
+        fraction = min(1., max(0., (now - self._fade_started) / max(.001, self._fade_out_ms / 1000))) if self._fade_out_ms else 1.
         if fraction >= 1.:
             try:
                 self._audio().music.set_volume(0.0)
@@ -1408,6 +1445,11 @@ class MusicController:
         """Catalog expectation, not proof of a live DVD/AX file read."""
         if self._resource_override in BY_KEY:
             return self._resource_override
+        if self._mode == "auto" and self._native_key:
+            if not (self._vs_guard and self._native_key in ("s_bgm_24", "s_bgm_25", "s_bgm_42")):
+                return self._native_key
+        if self._mode == "auto" and self._vs_guard and observed.get("scene") in ("character_select", "stage_select", "menu", "unknown", "battle_unverified"):
+            return None
         scene = self._mode if self._mode != 'auto' else observed.get('scene', 'idle')
         if scene in ('battle', 'loading'):
             sid = self._stage_override if self._stage_override is not None else observed.get('stage')
@@ -1526,6 +1568,39 @@ class MusicController:
                 self._current_owner == owner and self._current_file and Path(self._current_file) in tracks):
             self._rematch_playlist = (self._match_serial, owner, tuple(tracks), self._current_file)
 
+    def _update_vs_guard(self, now):
+        """A confirmed VS request invalidates cached select-screen ownership."""
+        if self._mode != 'auto' or self._resource_override is not None:
+            self._vs_guard = False
+            self._vs_return_since = None
+            return
+        key = self._native_key
+        scene = self._observed.get('scene')
+        ev = self._observed.get('evidence') or {}
+        if key == 's_bgm_28':
+            self._vs_guard = True
+            self._vs_return_since = None
+        elif self._vs_guard:
+            confirmed_return = (
+                (key == 's_bgm_24' and scene == 'character_select' and ev.get('character_ui_live')) or
+                (key == 's_bgm_25' and scene == 'stage_select' and ev.get('stage_ui_live')) or
+                (key == 's_bgm_42' and scene == 'menu'))
+            if confirmed_return:
+                if self._vs_return_since is None:
+                    self._vs_return_since = now
+                elif now - self._vs_return_since >= 0.30:
+                    self._vs_guard = False
+            else:
+                self._vs_return_since = None
+        if self._vs_guard and self._current_owner in ('character_select', 'stage_select', 'ssd/s_bgm_24', 'ssd/s_bgm_25'):
+            self._interrupted_track = None
+            self._begin_fade(reason='vs_invalidates_select')
+        if (self._vs_guard and self._current_owner == 'ssd/s_bgm_28' and
+                key != 's_bgm_28' and (scene in ('loading', 'battle') or
+                (key and key.startswith('stage_')))):
+            self._interrupted_track = None
+            self._begin_fade(reason='vs_to_match')
+
     def _context(self, observed: dict) -> tuple[str, list[Path]]:
         # Explicit manual selection is useful for Wi-Fi, endings, Yami forms,
         # and other screens whose live state is not yet verified. Do not
@@ -1533,6 +1608,18 @@ class MusicController:
         if self._resource_override in BY_KEY:
             key = self._resource_override
             return f'ssd/{key}', self._songs(self._ssd_candidate_dirs(key))
+        if self._mode == 'auto' and self._vs_guard and self._native_key != 's_bgm_28':
+            scene = observed.get('scene')
+            if scene in ('character_select', 'stage_select', 'menu', 'unknown', 'battle_unverified'):
+                # A missing descriptor is not permission to replay a previous menu.
+                return 'vs_transition', []
+        if self._mode == 'auto' and self._native_key and not (
+                self._vs_guard and self._native_key in ('s_bgm_24', 's_bgm_25', 's_bgm_42')):
+            key = self._native_key
+            if key.startswith('s_bgm_') and key not in ('s_bgm_32','s_bgm_33','s_bgm_34'):
+                legacy = next((scene for scene, resource in AUTO_SCENES.items() if resource == key), None)
+                if key != 's_bgm_26' or not self._hold_rematch_theme(observed):
+                    return legacy or f'ssd/{key}', self._songs(self._ssd_candidate_dirs(key, *([legacy] if legacy else [])))
         if self._hold_rematch_theme(observed):
             # Winner mode with an empty results folder prefers the verified
             # stage, even if the battle used a fighter theme. If unavailable,
@@ -1792,7 +1879,7 @@ class MusicController:
 
     def _runtime_prearm_mute(self, update, observation):
         """Mute intent leads playlist ownership; never infer a song from this cue."""
-        if (not self.enabled or self._mode != 'auto' or self._output != 'custom'
+        if (self._analysis_active or not self.enabled or self._mode != 'auto' or self._output != 'custom'
                 or self._resource_override is not None or update is None
                 or observation is None or observation.status != 'sampled'):
             return
@@ -1806,7 +1893,11 @@ class MusicController:
         if (getattr(self, '_failed_playlist', None) is not None and
                 self.clock() - self._failed_playlist_at < FAILED_PLAYLIST_RETRY_SECONDS):
             return  # honor fail-open during a known decoder failure
-        if not self._any_battle_music():
+        if scene in ('STAGE_SELECT', 'CHARACTER_SELECT'):
+            menu = scene.lower()
+            if not self._songs(self._ssd_candidate_dirs(AUTO_SCENES[menu], menu)):
+                return
+        elif not self._any_battle_music() and not self._songs(self._ssd_candidate_dirs("s_bgm_28")):
             return
         self._runtime_prearm = True
         self._requested_mute = True
@@ -1819,14 +1910,15 @@ class MusicController:
                        generation=update.state.generation)
 
     def _runtime_prearm_active(self):
-        return bool(getattr(self, '_runtime_prearm', False) and self.enabled
+        return bool(not self._analysis_active and getattr(self, '_runtime_prearm', False) and self.enabled
                     and self._mode == 'auto' and self._output == 'custom'
                     and self._resource_override is None)
 
     def _set_context_mute(self, want_custom):
-        prearm = self._runtime_prearm_active()
-        self._choose_native_fallback(self._output == 'custom' and not want_custom and not prearm)
-        self._requested_mute = self._output == 'no_bgm' or want_custom or prearm
+        # Resolved playlist ownership supersedes speculative prearm.
+        self._runtime_prearm = False
+        self._choose_native_fallback(self._output == 'custom' and not want_custom)
+        self._requested_mute = self._output == 'no_bgm' or want_custom
 
     @_perf_monitor.span('audio.maintain')
     def _maintain_bgm(self, *, force: bool = False) -> None:
@@ -1838,6 +1930,8 @@ class MusicController:
             return
         self._last_mute_check = now
         mute = bool(self.enabled and (prearm or (self._requested_mute and not self._native_fallback)))
+        if self._analysis_active and self._output == 'custom':
+            mute = False
         # Do not perform any writes if BGM is not requested and we own none.
         if not mute and not self._ax_gate.needs_restore:
             self._native_zero_confirmed = False
@@ -2746,6 +2840,8 @@ class MusicController:
             self._failed_playlist = None
             self._fade_started = None
             self._pending_scene_fade = False
+            self._vs_guard = False
+            self._vs_return_since = None
             self._message = "Custom music armed; AX voice routing will follow scene playlists."
             self._start_sampler()
             self.ensure_audio_service()
@@ -2898,6 +2994,17 @@ class MusicController:
             self._last_audio = now
             if not self.enabled:
                 return
+            if self._analysis_active and self._output == 'custom':
+                if self._current_file:
+                    self._stop_audio(reason='library_analysis')
+                self._current_owner = None
+                self._runtime_prearm = False
+                self._requested_mute = False
+                self._choose_native_fallback(True)
+                self._maintain_bgm()
+                return
+            self._native_key = observe_native_bgm(self._backend()) if self._mode == 'auto' else None
+            self._update_vs_guard(now)
             # Verify owned AX routes even while returning early for a fade.
             # If routing is lost, the existing fail-safe stops host playback.
             if self._fade_started is not None:
@@ -2906,7 +3013,7 @@ class MusicController:
                 if self._service_fade(now):
                     return
 
-            if self._mode == 'auto' and self._match_latched and self._menu_exit_pending:
+            if self._mode == 'auto' and self._match_latched and self._menu_exit_pending and not self._native_key:
                 # A menu return is visible, but the old match ID stays latched
                 # until enough menu reads confirm it. Do not let that stale
                 # stage or fighter owner keep playing during the gap.
@@ -2948,7 +3055,7 @@ class MusicController:
                 self._in_battle = battle
             if battle:
                 self._update_tag_owner(self._observed, entered_battle=new_battle)
-            if self._wait_for_yami_match_boundary():
+            if self._native_key != "s_bgm_28" and self._wait_for_yami_match_boundary():
                 # The next boss's fighter can be absent or the previous form
                 # during loading. Wait for the phase-4 observation instead of
                 # starting an incorrect playlist and immediately changing it.
@@ -2996,7 +3103,7 @@ class MusicController:
             elif boundary_cut and self._current_file:
                 self._runtime_music_cut = False  # same borrowed playlist, same context
                 boundary_cut = False
-            self._maintain_bgm(force=boundary_cut and self._last_mute_check == float('-inf'))
+            self._maintain_bgm(force=(not want_custom and self._ax_gate.needs_restore) or (boundary_cut and self._last_mute_check == float('-inf')))
             stage_to_character = (owner == 'character_select' and
                                   self._current_owner == 'stage_select' and
                                   (self._observed.get('evidence') or {}).get('character_ui_live'))
@@ -3103,7 +3210,7 @@ class MusicController:
                         self._audio().music.load(str(song))
                         load_ms = round((self.clock() - load_started) * 1000, 2)
                         self._research_operation('load', track=str(song), result='ok', elapsed_ms=load_ms)
-                        self._audio().music.set_volume(self._live_music_volume())
+                        self._audio().music.set_volume(self._live_music_volume(song))
                         # Character select keeps its chosen song until a real
                         # scene boundary; menu albums still advance on end.
                         end_mode = self._end_mode_for_owner(owner)
@@ -3114,7 +3221,7 @@ class MusicController:
                         loop_track = (end_mode == 'match' or owner == 'character_select')
                         self._play_music_segment(song, start=first_start,
                                                  loops=0 if loop_setting else -1 if loop_track else 0,
-                                                 fade_ms=0 if boundary_cut else 160)
+                                                 fade_ms=self._fade_in_ms)
                     except Exception as ex:
                         self._research_operation('track_attempt_failed', track=str(song), result='error', error=str(ex))
                         failures.append(f'{song.name}: {ex!s}')
@@ -3259,6 +3366,7 @@ class MusicController:
                 "match_identity_latched": self._match_latched,
                 "match_end_seen": self._match_end_seen,
                 "volume": self._volume,
+                "normalize": self._normalize, "fade_in_ms": self._fade_in_ms, "fade_out_ms": self._fade_out_ms,
                 "stage_override": self._stage_override,
                 "character_override": self._char_override,
             }

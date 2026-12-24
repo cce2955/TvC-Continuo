@@ -131,8 +131,8 @@ def _show_window(root):
     win = tk.Toplevel(root)
     _WINDOW = win
     win.title('Continuo  |  Custom Music')
-    win.geometry('735x550')
-    win.minsize(575, 490)
+    win.geometry('735x700')
+    win.minsize(575, 650)
     win.configure(bg=BG)
     win.columnconfigure(0, weight=1)
     win.rowconfigure(2, weight=1)
@@ -166,6 +166,9 @@ def _show_window(root):
     resource_group = tk.StringVar(value=(manual_item.category.title() if manual_item else 'Auto'))
     resource = tk.StringVar(value=manual_key)
     volume = tk.DoubleVar(value=round(st['volume'] * 100))
+    normalize = tk.BooleanVar(value=st.get("normalize", False))
+    fade_in = tk.IntVar(value=st.get("fade_in_ms", 500))
+    fade_out = tk.IntVar(value=st.get("fade_out_ms", 350))
     mute_message = tk.StringVar()
     now_playing = tk.StringVar()
     action_message = tk.StringVar()
@@ -307,6 +310,42 @@ def _show_window(root):
              activebackground=BLUE, highlightthickness=0, bd=0,
              sliderrelief='flat').pack(fill='x')
 
+    norm_row = tk.Frame(volume_card, bg=PANEL)
+    norm_row.pack(fill='x')
+    norm_button = tk.Checkbutton(norm_row, text='Normalize music loudness (RMS)', variable=normalize,
+                   bg=PANEL, fg=TEXT, selectcolor=PANEL3, activebackground=PANEL, state='disabled')
+    norm_button.pack(side='left')
+    norm_hint = _label(norm_row, 'ⓘ', color=MUTED)
+    norm_hint.pack(side='left', padx=4)
+    tip = [None]
+    def show_norm_tip(event):
+        if tip[0] is not None: return
+        popup = tk.Toplevel(win, bg=PANEL)
+        popup.wm_overrideredirect(True)
+        popup.attributes("-topmost", True)
+        popup.geometry(f'+{event.x_root+12}+{event.y_root+15}')
+        _label(popup, 'Large libraries may take several minutes or longer.\nCustom music temporarily switches to native during analysis.\nPrevious audio settings return automatically when finished or stopped.\nOnly new or modified tracks need analysis.', color=TEXT).pack(padx=8, pady=6)
+        tip[0] = popup
+    def hide_norm_tip(event=None):
+        if tip[0] is not None:
+            tip[0].destroy()
+            tip[0] = None
+    for widget in (norm_button, norm_hint):
+        widget.bind('<Enter>', show_norm_tip)
+        widget.bind('<Leave>', hide_norm_tip)
+
+    playback_analyze = _button(norm_row, 'Analyze Library', lambda: analyze_library())
+    playback_analyze.pack(side='right')
+    analysis_status = tk.StringVar(value='Checking loudness cache…')
+    _label(volume_card, textvariable=analysis_status, color=MUTED, size=8).pack(anchor='w')
+
+    for label, variable in [('Fade in (ms)', fade_in), ('Fade out (ms)', fade_out)]:
+        line = tk.Frame(volume_card, bg=PANEL)
+        line.pack(fill='x')
+        _label(line, label, color=TEXT).pack(side='left')
+        tk.Scale(line, from_=0, to=2000, resolution=50, orient='horizontal', variable=variable,
+                 bg=PANEL, fg=TEXT, troughcolor=PANEL3, activebackground=BLUE, bd=0, sliderrelief="flat", highlightthickness=0).pack(side='right', fill='x', expand=True)
+
     rules = tabs['Rules']
     rematch_card = _card(rules)
     rematch_card.pack(fill='x', pady=(0, 8))
@@ -417,6 +456,81 @@ def _show_window(root):
     _label(card, f'{len(RESOURCES)} SSD resources  •  stages/Yami - First Form  •  menus/Wi-Fi Mode  •  '
            'menus/Extra Menu  •  extras/Ending 1  •  characters/',
            color=DIM, size=8, wraplength=550).pack(fill='x', pady=(12, 0))
+
+    analysis_events = queue.Queue()
+    analysis_busy = [False]
+    analysis_cancel = threading.Event()
+    scan_busy = [False]
+    def scan_library():
+        if scan_busy[0] or analysis_busy[0]: return
+        scan_busy[0] = True
+        root = controller.root
+        def worker():
+            try:
+                songs, done = controller._loudness.library_status(root)
+                analysis_events.put(('scan', root, done, len(songs)))
+            except Exception:
+                analysis_events.put(('scan', root, 0, 0))
+        threading.Thread(target=worker, daemon=True).start()
+    def analyze_library():
+        if analysis_busy[0]:
+            analysis_cancel.set()
+            analysis_status.set('Stopping after current track…')
+            for button in (analyze_button, playback_analyze):
+                button.configure(state='disabled')
+            return
+        if not messagebox.askyesno('Analyze library', 'Large libraries may take several minutes or longer. Custom music temporarily switches to native and returns when analysis finishes or stops. Continue?', parent=win): return
+        analysis_cancel.clear()
+        analysis_busy[0] = True
+        norm_button.configure(state='disabled')
+        for button in (analyze_button, playback_analyze):
+            button.configure(text='Stop Analysis', state='normal')
+        analysis_status.set('Analyzing library…')
+        root = controller.root
+        def worker():
+            try:
+                controller.set_analysis_active(True)
+                done, total = controller._loudness.analyze_library(root, controller._audio(), lambda i,n: analysis_events.put(('progress', root, i,n)), analysis_cancel)
+                analysis_events.put(('done', root, done,total))
+            except Exception as ex:
+                analysis_events.put(('error', root, str(ex),0))
+            finally:
+                controller.set_analysis_active(False)
+        threading.Thread(target=worker, daemon=True).start()
+    analyze_button = _button(card, 'Analyze Library', analyze_library)
+    analyze_button.pack(anchor='w', pady=(10, 2))
+    for widget in (analyze_button, playback_analyze):
+        widget.bind('<Enter>', show_norm_tip)
+        widget.bind('<Leave>', hide_norm_tip)
+    _label(card, textvariable=analysis_status, color=MUTED).pack(anchor='w')
+    def poll_analysis():
+        try:
+            while True:
+                kind, root, done, total = analysis_events.get_nowait()
+                if kind == 'scan': scan_busy[0] = False
+                if kind in ('done','error'):
+                    analysis_busy[0] = False
+                    for button in (analyze_button, playback_analyze):
+                        button.configure(state='normal', text='Analyze Library')
+                if root != controller.root or (kind == 'scan' and analysis_busy[0]): continue
+                if kind == 'error':
+                    analysis_status.set('Analysis failed: ' + done)
+                    continue
+                if kind == 'progress':
+                    analysis_status.set(f'Analyzing {done}/{total} tracks…')
+                    continue
+                ready = done > 0
+                norm_button.configure(state='normal' if ready else 'disabled')
+                analysis_status.set(f'Loudness analyzed: {done}/{total} tracks — {total-done} pending')
+                for button in (analyze_button, playback_analyze):
+                    button.configure(text=f'Analyze New Tracks ({total-done})' if done and total>done else 'Analyze Library')
+        except queue.Empty: pass
+        win.after(250, poll_analysis)
+    def periodic_scan():
+        scan_library()
+        win.after(5000, periodic_scan)
+    win.after(0, periodic_scan)
+    win.after(250, poll_analysis)
 
     # Every playable custom song can have its own loop setting.
     loops = tabs['Loops']
@@ -630,6 +744,7 @@ def _show_window(root):
     refresh_loop_tracks()
 
     def close_window():
+        analysis_cancel.set()
         controller.stop_loop_preview()
         win.destroy()
 
@@ -751,7 +866,8 @@ def _show_window(root):
                                      ('var', ignore_var), ('cross_counter', ignore_cross_counter))
                                      if variable.get()],
                                  fighter_change_cooldown=cooldown,
-                                 volume=volume.get()/100,
+                                 volume=volume.get()/100, normalize=normalize.get(),
+                                 fade_in_ms=fade_in.get(), fade_out_ms=fade_out.get(),
                                  stage=stage_id_from_label(stage.get()) or 'auto',
                                  character=character.get() or 'auto',
                                  resource=resource.get())
@@ -778,7 +894,7 @@ def _show_window(root):
                     stage_end_mode, fighter_end_mode, rematch_music, fighter_switch, tag_scope,
                     low_health_enabled, low_health_threshold, ignore_tag_out,
                     ignore_dhc, ignore_var, ignore_cross_counter, fighter_change_cooldown,
-                    slot, scene, stage, character, volume, resource):
+                    slot, scene, stage, character, volume, resource, normalize, fade_in, fade_out):
         control.trace_add('write', schedule_apply)
 
     def verify():
