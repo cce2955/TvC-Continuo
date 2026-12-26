@@ -38,6 +38,7 @@ VS_IDENTITIES = {
     'right': (0x22802B82, 0x2284DB7F, 0x08420000),
 }
 COMBINED_EXACT_CONTROL = 0x0C630000
+BGM_CONTROLS = {identity[2] for identity in BGM_IDENTITIES.values()} | {COMBINED_EXACT_CONTROL}
 ORIGINAL_ROUTE = 0x0B
 OFF = 0x00
 
@@ -64,6 +65,7 @@ class GateResult:
     text: str
     found: int = 0
     rerouted: bool = False
+    no_audible_bgm_voice: bool = False
 
 
 class AxBgmGate:
@@ -108,8 +110,6 @@ class AxBgmGate:
                  'Slot  self  link  on  ctrl        loop        end         route']
         candidates = []
         nonzero = 0
-        known_controls = {identity[2] for identity in BGM_IDENTITIES.values()}
-        known_controls.add(COMBINED_EXACT_CONTROL)
         for slot in range(POOL_COUNT):
             off = slot * STRIDE
             address = POOL_START + off
@@ -123,7 +123,7 @@ class AxBgmGate:
             if any((next_addr, _u32(pool, off + 4), ctrl, loop, end)):
                 nonzero += 1
             structural = self_ok and link_ok and on and _u16(pool, off + 0x70) == 0
-            if structural or ctrl & 0xFFFFFF00 in known_controls:
+            if structural or ctrl & 0xFFFFFF00 in BGM_CONTROLS:
                 candidates.append(
                     f'{slot:02d}    {int(self_ok)}     {int(link_ok)}     {int(on)}   '
                     f'{ctrl:08X}    {loop:08X}    {end:08X}    {ctrl & 0xFF:02X}'
@@ -216,6 +216,17 @@ class AxBgmGate:
             return {}
         return {'left': left, 'right': right}
 
+    @staticmethod
+    def _has_audible_bgm_voice(pool: bytes) -> bool:
+        # One active routed BGM voice can still be audible even if locate()
+        # rejects the pair. Be conservative while the stream is rebuilding.
+        for off in range(0, POOL_SIZE, STRIDE):
+            ctrl = _u32(pool, off + 0x0C)
+            if (ctrl & 0xffffff00 in BGM_CONTROLS and ctrl & 0xff != OFF
+                    and _u16(pool, off + 0x10) == 1 and _u16(pool, off + 0x12) == 1):
+                return True
+        return False
+
     @_perf_monitor.span('audio.ax.apply')
     def apply(self, io, *, mute: bool, write_protected: bool = False) -> GateResult:
         try:
@@ -226,7 +237,10 @@ class AxBgmGate:
             return self._record(False, False, 'AX voice pool unavailable; no writes')
         found = self.locate(pool)
         if set(found) != set(BGM_IDENTITIES):
-            return self._record(False, False, f'AX BGM pair not verified ({len(found)}/2); no writes', len(found))
+            return self._record(
+                False, False, f'AX BGM pair not verified ({len(found)}/2); no writes', len(found),
+                no_audible_bgm_voice=mute and not self._has_audible_bgm_voice(pool),
+            )
         roles = tuple(BGM_IDENTITIES)
         if mute:
             changes = [(role, found[role]) for role in roles if found[role].route != OFF]
@@ -265,11 +279,16 @@ class AxBgmGate:
         # Readback is necessary because a backend may report success even if
         # a real Dolphin process immediately overwrites this mixer control.
         try:
-            verify = self.locate(io.rbytes(POOL_START, POOL_SIZE))
+            readback = io.rbytes(POOL_START, POOL_SIZE)
         except Exception:
-            verify = {}
+            readback = None
+        verify = self.locate(readback) if readback is not None else {}
         if set(verify) != set(BGM_IDENTITIES):
-            return self._record(False, False, 'AX pair changed during verification; retry', len(verify))
+            return self._record(
+                False, False, 'AX pair changed during verification; retry', len(verify),
+                no_audible_bgm_voice=(mute and readback is not None and len(readback) == POOL_SIZE
+                                      and not self._has_audible_bgm_voice(readback)),
+            )
         if mute:
             success = all(verify[r].route == OFF for r in roles)
             return self._record(success, success,
@@ -284,6 +303,6 @@ class AxBgmGate:
                             'Native AX BGM routes restored immediately' if success else
                             'Native AX route restoration pending', 2)
 
-    def _record(self, muted, ready, text, found=0, *, rerouted=False):
-        self._last_result = GateResult(muted, ready, text, found, rerouted)
+    def _record(self, muted, ready, text, found=0, *, rerouted=False, no_audible_bgm_voice=False):
+        self._last_result = GateResult(muted, ready, text, found, rerouted, no_audible_bgm_voice)
         return self._last_result

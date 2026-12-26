@@ -112,6 +112,7 @@ UNKNOWN_MATCH_RELEASE_SAMPLES = 12  # stale match with no readable battle state
 STAGE_RETURN_CONFIRM_SECONDS = 0.75  # intentional backout from character select
 CHAR_TO_MATCH_CONFIRM_SECONDS = 0.75  # stale loader state can outlive P2 lock-in
 RESTART_LOADING_SAMPLES = 4  # direct live-fight -> loader edge, not KO
+VS_MUSIC_MAX_SECONDS = 15.0
 WINNER_UNLOAD_SAMPLES = 2  # fighter objects must disappear before winner music
 # Shared move IDs in frame_data_preview_profiles.json. A point change with no
 # observed ID remains unclassified and follows the existing Per tag behavior.
@@ -384,6 +385,8 @@ class MusicController:
         self._native_key = None
         self._vs_guard = False
         self._vs_return_since = None
+        self._vs_music_until = None
+        self._vs_music_finished = False
         self._io = io
         self._mixer = mixer
         # Persistent config and music live outside the PyInstaller _MEIPASS tree.
@@ -1573,11 +1576,16 @@ class MusicController:
         if self._mode != 'auto' or self._resource_override is not None:
             self._vs_guard = False
             self._vs_return_since = None
+            self._vs_music_until = None
+            self._vs_music_finished = False
             return
         key = self._native_key
         scene = self._observed.get('scene')
         ev = self._observed.get('evidence') or {}
         if key == 's_bgm_28':
+            if not self._vs_guard and self._output == 'custom':
+                if self._songs(self._ssd_candidate_dirs(key)):
+                    self._vs_music_until = now + VS_MUSIC_MAX_SECONDS
             self._vs_guard = True
             self._vs_return_since = None
         elif self._vs_guard:
@@ -1595,11 +1603,31 @@ class MusicController:
         if self._vs_guard and self._current_owner in ('character_select', 'stage_select', 'ssd/s_bgm_24', 'ssd/s_bgm_25'):
             self._interrupted_track = None
             self._begin_fade(reason='vs_invalidates_select')
-        if (self._vs_guard and self._current_owner == 'ssd/s_bgm_28' and
-                key != 's_bgm_28' and (scene in ('loading', 'battle') or
-                (key and key.startswith('stage_')))):
-            self._interrupted_track = None
-            self._begin_fade(reason='vs_to_match')
+        if self._vs_music_until is not None:
+            resource = BY_KEY.get(key)
+            stage_requested = resource is not None and resource.category == 'stages'
+            results_requested = key == 's_bgm_26' and scene == 'winner'
+            timed_out = now >= self._vs_music_until
+            if timed_out or stage_requested or results_requested or not self._vs_guard:
+                session_recorder.capture_event(now, 'vs_music_end', {
+                    'key': key, 'scene': scene, 'timed_out': timed_out,
+                })
+                self._vs_music_until = None
+                self._vs_music_finished = True
+                if self._current_owner == 'ssd/s_bgm_28':
+                    self._interrupted_track = None
+                    if timed_out:
+                        self._stop_audio(reason='vs_music_timeout')
+                        self._current_owner = None
+                    else:
+                        self._begin_fade(reason='vs_music_handoff')
+            elif self._output == 'custom':
+                self._native_key = 's_bgm_28'
+        if not self._vs_guard:
+            self._vs_music_finished = False
+        elif self._vs_music_finished and key == 's_bgm_28':
+            # A stale descriptor must not restart the intro after handoff.
+            self._native_key = None
 
     def _context(self, observed: dict) -> tuple[str, list[Path]]:
         # Explicit manual selection is useful for Wi-Fi, endings, Yami forms,
@@ -1844,6 +1872,8 @@ class MusicController:
             return False
 
     def _end_mode_for_owner(self, owner: str) -> str | None:
+        if owner == 'ssd/s_bgm_28' and self._vs_music_until is not None:
+            return 'match'
         if owner.startswith(('stages/', 'low_health/stages/')):
             return self._stage_end_mode
         if owner.startswith(('characters/', 'low_health/characters/')):
@@ -1984,7 +2014,16 @@ class MusicController:
         self._native_zero_confirmed = result.muted if mute else False
         self._transition_ready = result.muted if mute else result.ready
         self._mute_status = result.text
-        if mute and not result.muted and self._current_file:
+        # The native VS track is short and its AX voices can disappear before
+        # the stage stream is requested. Keep the current host track through
+        # that silent gap. An audible voice or unreadable pool still stops it.
+        vs_voice_gap = (
+            mute and self._mode == 'auto' and self._resource_override is None
+            and self._output == 'custom' and self._current_owner == 'ssd/s_bgm_28'
+            and self._vs_music_until is not None and now < self._vs_music_until
+            and getattr(result, 'no_audible_bgm_voice', False)
+        )
+        if mute and not result.muted and self._current_file and not vs_voice_gap:
             # Don't layer Continuo over a native soundtrack until both
             # routes have been readback-verified as disconnected.
             self._interrupted_track = (self._current_owner, self._current_file)
@@ -2842,6 +2881,8 @@ class MusicController:
             self._pending_scene_fade = False
             self._vs_guard = False
             self._vs_return_since = None
+            self._vs_music_until = None
+            self._vs_music_finished = False
             self._message = "Custom music armed; AX voice routing will follow scene playlists."
             self._start_sampler()
             self.ensure_audio_service()
@@ -3071,6 +3112,7 @@ class MusicController:
                 self._message = 'Waiting for the next Yami battle before choosing its music.'
                 return
             owner, tracks = self._context(self._observed)
+            vs_intro = owner == 'ssd/s_bgm_28' and self._vs_music_until is not None
             hold_rematch = self._hold_rematch_theme(self._observed)
             self._remember_rematch_playlist(owner, tracks)
             failed_playlist = False
@@ -3093,7 +3135,7 @@ class MusicController:
                     (self._observed.get('evidence') or {}).get('native_phase') in (0, 1, 2, 3, 4)):
                 self._rematch_playlist = None
             self._set_context_mute(want_custom)
-            boundary_cut = bool(getattr(self, '_runtime_music_cut', False))
+            boundary_cut = not vs_intro and bool(getattr(self, '_runtime_music_cut', False))
             if boundary_cut and (owner != self._current_owner or
                                  (self._match_playlist_advance_pending and not hold_rematch)):
                 self._interrupted_track = None
@@ -3130,6 +3172,8 @@ class MusicController:
                 self._message = f'{reason}; {self._mute_status}'
                 return
             if not self._native_zero_confirmed:
+                if vs_intro and self._current_file and self._current_owner == owner:
+                    return  # Already playing through a silent AX gap.
                 # Without verified routing, native audio may still be heard.
                 self._message = f'Waiting for isolated AX BGM gate: {self._mute_status}'
                 if boundary_cut:
@@ -3151,7 +3195,7 @@ class MusicController:
             prematch = (self._mode in ('auto', 'battle') and self._observed.get('scene') == 'loading'
                         and self._pending_match_boundary)
             playlist_serial = self._match_serial + int(prematch)
-            match_changed = not hold_rematch and (
+            match_changed = not (hold_rematch or vs_intro) and (
                 self._match_playlist_advance_pending
                 or (self._played_match_serial < playlist_serial
                     and self._current_file is not None)
@@ -3211,8 +3255,8 @@ class MusicController:
                         load_ms = round((self.clock() - load_started) * 1000, 2)
                         self._research_operation('load', track=str(song), result='ok', elapsed_ms=load_ms)
                         self._audio().music.set_volume(self._live_music_volume(song))
-                        # Character select keeps its chosen song until a real
-                        # scene boundary; menu albums still advance on end.
+                        # Select and VS keep their chosen song through the
+                        # scene; other menu albums still advance on end.
                         end_mode = self._end_mode_for_owner(owner)
                         loop_setting = (None if end_mode == 'playlist' else
                                         self._loop_points.get(self._track_identity(song)))
@@ -3243,8 +3287,9 @@ class MusicController:
                         self._last_fighter_music_change_at = self.clock()
                     # A track started in the next prematch already belongs
                     # to that match. Do not advance it again at FIGHT.
-                    self._played_match_serial = playlist_serial
-                    self._match_playlist_advance_pending = False
+                    if not vs_intro:
+                        self._played_match_serial = playlist_serial
+                        self._match_playlist_advance_pending = False
                     self._remember_rematch_playlist(owner, tracks)
                     if boundary_cut:
                         self._runtime_music_cut = False

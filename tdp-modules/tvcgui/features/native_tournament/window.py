@@ -550,7 +550,7 @@ def build_score_panel(parent):
     lobby,rules,display=pages
     top = e._card(lobby); top.pack(fill='x', pady=(0,10)); panel=top.inner
     e._label(panel,'CURRENT SET',bold=True,size=12).pack(anchor='w')
-    header=tk.Frame(panel,bg=e._PANEL); header.pack(fill='x',pady=5)
+    header=tk.Frame(panel,bg=e._PANEL); header.pack(pady=5)
     header.grid_columnconfigure(0,weight=1,uniform='score_names')
     header.grid_columnconfigure(2,weight=1,uniform='score_names')
     header_names=[tk.StringVar(),tk.StringVar()]
@@ -560,9 +560,19 @@ def build_score_panel(parent):
             value=var.get().strip() or f'Player {i+1}'
             header_names[i].set(value if len(value)<=40 else value[:39]+'…')
         var.trace_add('write',update_header); update_header()
-        label=tk.Label(header,textvariable=header_names[i],bg=e._PANEL,fg=e._TEXT,font=('Segoe UI',16,'bold'),anchor='e' if i==0 else 'w',wraplength=300)
+        label=tk.Label(header,textvariable=header_names[i],bg=e._PANEL,fg=e._TEXT,font=('Segoe UI',16,'bold'),anchor='center',wraplength=240)
         label.grid(row=0,column=i*2,sticky='ew',padx=12); name_labels.append(label)
-    score_label=tk.Label(header,textvariable=score,bg=e._PANEL,fg=e._ACCENT,font=('Segoe UI',20,'bold')); score_label.grid(row=0,column=1)
+    score_parts=[tk.StringVar(value='0'),tk.StringVar(value='0')]
+    score_labels=[]
+    for i in range(2):
+        label=tk.Label(header,textvariable=score_parts[i],bg=e._PANEL,fg=e._ACCENT,font=('Segoe UI',20,'bold'))
+        label.grid(row=1,column=i*2); score_labels.append(label)
+    tk.Label(header,text='–',bg=e._PANEL,fg=e._ACCENT,font=('Segoe UI',20,'bold')).grid(row=1,column=1,padx=12)
+    def split_score(*_):
+        parts=score.get().split(' - ',1)
+        if len(parts)==2:
+            for var,value in zip(score_parts,parts): var.set(value)
+    score.trace_add('write',split_score); split_score()
     def adjust_score(index=None, delta=0, action=None):
         current,_=c.snapshot(); raw=e.get_hud_editor_runtime_state()
         if not current['enabled'] or raw.get('first_to_target') is None or raw.get('first_to_winner'):
@@ -575,10 +585,10 @@ def build_score_panel(parent):
         if complete and not messagebox.askyesno('Complete set?','This correction reaches the FT target. Complete the set and apply rotation?',parent=parent.winfo_toplevel()): return
         if not c.request_score(old,current['names'],values,complete):
             messagebox.showinfo('Score adjustment','A correction is already pending.',parent=parent.winfo_toplevel())
-    corrections=tk.Frame(panel,bg=e._PANEL); corrections.pack(fill='x')
     for i in range(2):
-        side=tk.Frame(corrections,bg=e._PANEL); side.pack(side='left',expand=True)
-        for delta in (-1,1): button(side,f'P{i+1} {delta:+d}',lambda i=i,d=delta:adjust_score(i,d)).pack(side='left',padx=2)
+        side=tk.Frame(header,bg=e._PANEL); side.grid(row=2,column=i*2,pady=(3,0))
+        for delta in (-1,1): button(side,'−' if delta<0 else '+',lambda i=i,d=delta:adjust_score(i,d)).pack(side='left',padx=2)
+    corrections=tk.Frame(panel,bg=e._PANEL); corrections.pack(pady=(4,0))
     button(corrections,'Swap scores',lambda:adjust_score(action='swap')).pack(side='left',padx=2)
     button(corrections,'Reset scores',lambda:adjust_score(action='reset')).pack(side='left',padx=2)
     notice=tk.StringVar()
@@ -832,7 +842,8 @@ def build_score_panel(parent):
             if not changed_match:
                 if last_display is not None and display[0]!=last_display[0]: transition_id+=1
                 score.set(display[0])
-            if last_display is not None: animate(score_label,'fg','#ffffff',e._ACCENT,300)
+            if last_display is not None:
+                for label in score_labels: animate(label,'fg','#ffffff',e._ACCENT,300)
         if last_display is not None and changed_match:
             incoming=[n for n,old in zip(view['names'],shown_names) if n and n!=old]
             if incoming:
@@ -840,7 +851,7 @@ def build_score_panel(parent):
                 if notice_job is not None: parent.after_cancel(notice_job)
                 notice_job=parent.after(1800,lambda:notice.set(''))
         if last_display is not None and display[2]!=last_display[2] and state.get('first_to_winner'):
-            animate(score_label,'fg','#8ce8bb',e._ACCENT,650)
+            for label in score_labels: animate(label,'fg','#8ce8bb',e._ACCENT,650)
             winner_index=0 if state['first_to_winner']=='P1' else 1
             notice.set((view['names'][winner_index] or f'Player {winner_index+1}')+' wins the set!')
             if notice_job is not None: parent.after_cancel(notice_job)
